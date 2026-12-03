@@ -367,6 +367,57 @@ nav.tabs button[aria-current="page"]{color:var(--accent)}
 .pbars{display:flex;flex-direction:column;gap:5px;margin-top:6px}.pbars div{display:grid;grid-template-columns:minmax(0,1.3fr) 2fr 36px;gap:6px;align-items:center;font-size:12px}
 .pbars span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}.pbars i{display:block;height:8px;border-radius:4px}.pbars em{font-style:normal;font-size:11.5px;text-align:right;color:var(--muted)}
 @media (min-width:900px){.dash{grid-template-columns:repeat(4,minmax(0,1fr))}}
+/* ---------- Today: executive overview ---------- */
+.hhead{display:flex;justify-content:space-between;align-items:flex-end;gap:14px 24px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.hhead h2{font-size:clamp(24px,2.4vw,30px);margin:4px 0 2px;letter-spacing:-.02em}
+.qas{display:flex;flex-wrap:wrap;gap:6px}
+.qa{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:7px 12px;font-size:13px;font-weight:600;color:var(--fg);box-shadow:var(--shadow)}
+.qa:hover{border-color:var(--accent);color:var(--accent)}
+.qb{background:var(--warn-soft);color:var(--warn);border-radius:99px;font-size:11px;padding:0 7px;line-height:18px}
+.kstrip{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media (min-width:760px){.kstrip{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (min-width:1280px){html.nx-wide .kstrip{grid-template-columns:repeat(6,minmax(0,1fr))}}
+.kt{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px 12px;text-align:left;min-width:0;display:flex;flex-direction:column;gap:2px;color:var(--fg);box-shadow:var(--shadow);overflow:hidden}
+.kt::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--line)}
+.kt.acc::before{background:var(--accent)} .kt.bad::before{background:var(--bad)}
+.kt:hover{border-color:var(--muted)}
+.kl{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kv2{font-family:var(--f-display);font-weight:700;font-size:clamp(22px,2vw,28px);letter-spacing:-.02em;line-height:1.15;margin-top:2px}
+.ks{font-size:12.5px;color:var(--muted);min-height:18px}
+.kt .spk{height:34px;margin-top:8px}.kx{font-size:10.5px;color:var(--muted);opacity:.85}
+.neg{color:var(--bad)} .pos{color:var(--good)}
+.hgrid{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start}
+@media (min-width:1000px){html.nx-wide .hgrid{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr)}}
+.hcol{display:flex;flex-direction:column;gap:18px;min-width:0}
+.card .hd{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.card .hd .note{margin-top:2px}
+.kv{display:flex;justify-content:space-between;gap:10px;font-size:13px;color:var(--muted);border-top:1px solid var(--line);padding-top:10px;margin-top:6px}.kv b{color:var(--fg)}
+.ac{padding:16px 0 6px}.ac .hd{padding:0 16px}
+.ac-g{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600;padding:12px 16px 6px;border-top:1px solid var(--line);background:var(--surface-2)}
+.ac-r{display:flex;align-items:center;gap:12px;padding:11px 16px;border-top:1px solid var(--line)}
+.ac-g+.ac-r{border-top:0}
+.ac-r:hover{background:var(--surface-2)}
+.ac-dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--muted)}
+.ac-r.bad .ac-dot{background:var(--bad);box-shadow:0 0 0 3px var(--bad-soft)} .ac-r.warn .ac-dot{background:var(--warn);box-shadow:0 0 0 3px var(--warn-soft)}
+.ac-r>.ac-m{flex:1 1 auto;min-width:0}.ac-m .t{display:block;font-weight:600;font-size:14px}
+.ac-m .d{display:block;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ac-b{flex:none;white-space:nowrap}
+.ac-empty{padding:14px 16px;color:var(--muted);font-size:14px;border-top:1px solid var(--line)}
+@media (max-width:560px){.ac-r{flex-wrap:wrap}.ac-b{margin-left:20px}.ac-m .d{white-space:normal}}
+.prj{display:flex;flex-direction:column;gap:14px}
+.prow{display:block;width:100%;font-size:13.5px}.prow .prog{margin:6px 0 4px}
+.prow .spread span{font-size:13px}
+.feeds{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.frow{display:flex!important;align-items:center;gap:12px;padding:11px 12px;border-top:1px solid var(--line)}
+.frow:first-child{border-top:0}.frow:hover{background:var(--surface-2)}
+.frow>span:nth-child(2){flex:1;min-width:0}.frow b{display:block;font-size:13.5px}.frow small{display:block;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.frow em{font-style:normal;color:var(--muted);font-size:18px}
+.fi{width:8px;height:8px;border-radius:50%;flex:none;background:var(--good)}.fi.warn{background:var(--warn)}
+.sech{display:flex;align-items:center;gap:12px}.sech::after{content:"";flex:1;height:1px;background:var(--line)}
+.pgrid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+@media (min-width:900px){html.nx-wide .pgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+html.nx-mobile .kstrip{grid-template-columns:repeat(2,minmax(0,1fr))}
+html.nx-mobile .hgrid,html.nx-mobile .pgrid{grid-template-columns:minmax(0,1fr)}
 /* grouped alerts */
 .agrp{display:flex;flex-direction:column;gap:6px}.agrp+.agrp{margin-top:8px}
 .alink{all:unset;cursor:pointer;display:block}.alink:focus-visible{outline:2px solid var(--accent);border-radius:6px}
@@ -970,24 +1021,39 @@ function viewHome(){
   const act = []; COLS.forEach(c => D[c].forEach(r => { if(r.updatedBy && r.updatedAt) act.push([c,r]); }));
   act.sort((a,b) => b[1].updatedAt.localeCompare(a[1].updatedAt));
   const spark = D.banks.length ? forecastChart(fc, true) : "";
+  const F = (D.projects || []).filter(p => D.costs.some(c => c.project === p.name)).map(budgetFigures);
+  const pipe = [p65Card(), ffsCard()].filter(Boolean);
   return `
   ${exampleBanner()}
   ${todayHead()}
-  ${homeAlerts()}
   ${dashTiles()}
-  <section class="kpis" hidden>
-    <button class="kpi" data-go="recv"><div class="eyebrow">Receivable</div><div class="v">${fmM(rTot)}</div><div class="s">${ro.length} open · ${rOver.length} overdue</div></button>
-    <button class="kpi" data-go="pay"><div class="eyebrow">Payable</div><div class="v">${fmM(pTot)}</div><div class="s">${po.length} open · ${pSoon.length} due ≤14d</div></button>
-    <div class="kpi"><div class="eyebrow">Net working cash</div><div class="v">${fmM(cab + rTot - pTot)}</div><div class="s">Cash + receivable − payable</div></div>
-    <button class="kpi" data-go="tax"><div class="eyebrow">Tax due ≤30d</div><div class="v">${t30.length}</div><div class="s">${fmM(sum(t30,t=>N(t.amount)))} where amounts known</div></button>
-  </section>
-  ${scanCard()}
-  ${p65Card()}
-  ${ffsCard()}
-  ${syncCard()}
-  ${spark ? `<section class="card chart"><div class="spread"><h3>12-month cash outlook</h3><button class="btn small" data-go="cash">Details</button></div>${spark}<div class="note">Lowest point: ${esc(low.label)} at LKR ${fm(low.close)}</div></section>` : ""}
-  ${act.length ? `<section class="stack"><h3>Recent changes</h3><div class="list">${act.slice(0,6).map(([c,r]) => { const last = (r.log||[]).slice(-1)[0];
+  <div class="hgrid">
+    <div class="hcol">${homeAlerts()}${scanCard()}</div>
+    <div class="hcol">
+      ${spark ? `<section class="card chart"><div class="hd"><div><h3>Cash outlook</h3><div class="note">Projected month-end bank balance, next 12 months</div></div><button class="btn small" data-go="cash">Details</button></div>${spark}<div class="kv"><span>Lowest point</span><b class="${low.close < 0 ? "neg" : ""}">${esc(low.label)} · LKR ${fmM(low.close)}</b></div></section>` : ""}
+      ${F.length ? `<section class="card"><div class="hd"><div><h3>Projects</h3><div class="note">Budget spent and forecast profit</div></div><button class="btn small" data-go="pay" data-csub2="analysis">Analysis</button></div>
+        <div class="prj">${F.map(f => `<button class="linkbtn prow" data-go="pay" data-csub2="analysis"><div class="spread"><b>${esc(f.name)}</b><span class="${f.var < -1 ? "neg" : ""}">${f.var < -1 ? "Over budget " + fmM(-f.var) : "Profit " + fmM(f.profit)}</span></div>
+          <div class="prog ${f.var < -1 ? "bad" : ""}"><span style="width:${Math.max(1, Math.min(100, f.used)).toFixed(1)}%"></span></div><div class="note">${f.used.toFixed(0)}% of budget spent${f.sales ? ` · margin ${(f.profit / f.sales * 100).toFixed(1)}%` : ""}</div></button>`).join("")}</div></section>` : ""}
+      ${feedsCard()}
+    </div>
+  </div>
+  ${pipe.length ? `<section class="stack"><div class="sech"><h3>Pipeline and forecasts</h3></div><div class="pgrid">${pipe.join("")}</div></section>` : ""}
+  ${act.length ? `<section class="stack"><div class="sech"><h3>Recent activity</h3></div><div class="list">${act.slice(0,6).map(([c,r]) => { const last = (r.log||[]).slice(-1)[0];
     return `<button class="item" data-edit="${c}:${esc(r.id)}"><div><div class="t">${esc(LABEL[c](r))}</div><div class="d">${who(r.updatedBy)} · ${esc(last ? last.what : "edited")}</div></div><div class="amt"><small>${fdate(r.updatedAt.slice(0,10))}</small></div></button>`; }).join("")}</div></section>` : ""}`;
+}
+/* Data feeds: Drive import status and documents still to come in */
+function feedsCard(){
+  const s = SYNC, sk = s && Array.isArray(s.skipped) ? s.skipped : [], fl = s && Array.isArray(s.files) ? s.files : [];
+  const ago = s && s.ranAt ? days(String(s.ranAt).slice(0,10), T) : null, pd = pendingDocs();
+  const st = !s ? chip("Not run yet") : ago > 2 ? chip(`Last run ${ago} days ago`, "warn") : chip("Running daily", "good");
+  return `<section class="card"><div class="hd"><div><h3>Data feeds</h3><div class="note">Drive import, weekdays 3 pm Sri Lanka time</div></div>${st}</div>
+    <div class="feeds">
+      <button class="linkbtn frow" data-act="importlist"><span class="fi ${sk.length ? "warn" : "good"}"></span><span><b>Last import ${s && s.ranAt ? fdate(String(s.ranAt).slice(0,10)) : "–"}</b><small>${fl.length} recent file${fl.length===1?"":"s"} · ${sk.length ? sk.length + " item" + (sk.length>1?"s":"") + " to check" : "nothing to check"}</small></span><em>›</em></button>
+      <button class="linkbtn frow" data-act="docs"><span class="fi ${pd.length ? "warn" : "good"}"></span><span><b>${pd.length ? pd.length + " document" + (pd.length>1?"s":"") + " to upload" : "All documents in"}</b><small>${pd.length ? esc(pd.slice(0,2).map(x => x.t).join(" · ")) : "Statements, schedules, Tally reports and VAT invoices"}</small></span><em>›</em></button>
+    </div>
+    <div class="row" style="margin-top:12px">${isOwnerView && mcpNS ? `<button class="btn small primary" type="button" data-act="importnow" ${importState.busy?"disabled":""}>${importState.busy ? "Starting…" : "Import now"}</button>` : ""}${pd.length ? `<button class="btn small" type="button" data-act="docs">WhatsApp reminder</button>` : ""}<a class="btn small" style="display:inline-flex;align-items:center;text-decoration:none;color:inherit" href="${DRIVE_URL}" target="_blank" rel="noopener">Drop folder</a></div>
+    ${importState.msg ? `<p class="note" style="margin:8px 0 0;${importState.err?"color:var(--bad)":""}">${esc(importState.msg)}</p>` : ""}
+  </section>`;
 }
 
 function forecastChart(fc, compact){
@@ -1520,31 +1586,21 @@ function dashTiles(){
   const cab = cashAtBank(), ro = recvOpen(), po = payOpen(), rTot = sum(ro,outR), pTot = sum(po,outP);
   const rOver = ro.filter(r => r.dueDate && r.dueDate < T), pSoon = po.filter(p => p.dueDate && days(T,p.dueDate) <= 14);
   const tOpen = taxOpen(), t30 = tOpen.filter(t => t.dueDate && days(T,t.dueDate) <= 30), tLate = tOpen.filter(t => t.dueDate && t.dueDate < T);
-  const lastAsOf = D.banks.map(b=>b.asOf).filter(Boolean).sort().pop();
   const ms = monthsBack(6), rh = recvHistory(ms);
   const fc = D.banks.length ? forecast() : [];
   const taxPaid = ms.map(m => sum(D.tax.filter(t => t.status === "Paid" && String(t.doneDate||"").slice(0,7) === m), t => N(t.amount)));
   const F = (D.projects || []).filter(p => D.costs.some(c => c.project === p.name)).map(budgetFigures);
   const prof = sum(F, f => f.profit), sales = sum(F, f => f.sales);
-  const axis = l => `<div class="spkx"><span>${l[0]}</span><span>${l[1]}</span></div>`;
-  return `<section class="dash">
-    <button class="tile big" data-go="cash"><div class="eyebrow">Cash at bank</div><div class="v">LKR ${fm(cab)}</div>
-      <div class="s">${D.banks.length ? `${D.banks.length} accounts · latest balance ${fdate(lastAsOf)}` : (notReady("banks") ? "Loading…" : "Add your bank accounts")}</div>
-      ${fc.length ? `${spark(fc.map(m => m.close), { w:320, h:54 })}${axis(["Now", "12-month outlook · " + fc[fc.length-1].label])}` : ""}</button>
-    <button class="tile" data-go="recv"><div class="eyebrow">Receivable</div><div class="v">${fmM(rTot)}</div>
-      <div class="s">${ro.length} open · <span style="color:${rOver.length ? "var(--bad)" : "inherit"}">${fmM(sum(rOver,outR))} overdue</span></div>
-      ${spark(rh.map(x => x.od), { color:"var(--bad)" })}${axis(["Overdue " + monLbl(ms[0]), monLbl(ms[5])])}
-      <div class="s">Collected in ${monLbl(ms[5])}: <b>${fmM(rh[5].col)}</b> · ${monLbl(ms[4])}: ${fmM(rh[4].col)}</div></button>
-    <button class="tile" data-go="pay"><div class="eyebrow">Payable</div><div class="v">${fmM(pTot)}</div>
-      <div class="s">${po.length} open bill${po.length===1?"":"s"} · ${pSoon.length} due in 14 days</div>
-      ${po.length ? "" : `<div class="s" style="margin-top:6px">No open supplier bills recorded</div>`}</button>
-    <button class="tile" data-go="tax"><div class="eyebrow">Tax due in 30 days</div><div class="v">${fmM(sum(t30, t => N(t.amount)))}</div>
-      <div class="s">${t30.length} item${t30.length===1?"":"s"}${tLate.length ? ` · <span style="color:var(--bad)">${tLate.length} overdue</span>` : ""}</div>
-      ${spark(taxPaid, { bars:true, color:"var(--warn)" })}${axis(["Paid " + monLbl(ms[0]), monLbl(ms[5])])}</button>
-    <button class="tile" data-go="pay" data-csub2="analysis"><div class="eyebrow">Projects · forecast profit</div><div class="v">${fmM(prof)}</div>
-      <div class="s">${sales ? (prof/sales*100).toFixed(1) + "% of sales value" : "Add project budgets"}</div>
-      <div class="pbars">${F.map(f => `<div><span>${esc(f.name)}</span><i style="width:${Math.max(2, Math.min(100, f.used))}%;background:${f.var < -1 ? "var(--bad)" : "var(--good)"}"></i><em>${f.used.toFixed(0)}%</em></div>`).join("")}</div>
-      <div class="s">Bars: share of each budget spent</div></button>
+  const vm = vatFocusMonth(), v = vatDoc(vm), vt = v ? vatTotals(v) : null, vit = vatTaxItem(vm, "VAT");
+  const tile = (attrs, label, val, sub, extra, tone) => `<button class="kt${tone ? " " + tone : ""}" ${attrs}><div class="kl">${label}</div><div class="kv2">${val}</div><div class="ks">${sub}</div>${extra || ""}</button>`;
+  const red = t => `<span class="neg">${t}</span>`;
+  return `<section class="kstrip">
+    ${tile('data-go="cash"', "Cash at bank", fmM(cab), D.banks.length ? `${D.banks.length} accounts · 12-month outlook` : (notReady("banks") ? "Loading…" : "Add your bank accounts"), fc.length ? spark(fc.map(m => m.close), { w:200, h:34 }) : "", "acc")}
+    ${tile('data-go="recv"', "Receivable", fmM(rTot), rOver.length ? red(fmM(sum(rOver,outR)) + " overdue") : `${ro.length} open`, spark(rh.map(x => x.col), { w:200, h:34, bars:true, color:"var(--good)" }) + `<div class="kx">Collected, last 6 months</div>`)}
+    ${tile('data-go="pay"', "Payable", fmM(pTot), `${po.length} open bill${po.length===1?"":"s"} · ${pSoon.length} due in 14 days`)}
+    ${tile('data-go="tax" data-f="upcoming"', "Tax due · 30 days", fmM(sum(t30, t => N(t.amount))), `${t30.length} item${t30.length===1?"":"s"}${tLate.length ? " · " + red(tLate.length + " overdue") : ""}`, spark(taxPaid, { w:200, h:34, bars:true, color:"var(--warn)" }) + `<div class="kx">Paid, last 6 months</div>`, tLate.length ? "bad" : "")}
+    ${tile(`data-act="gosrchvat" data-m="${vm}"`, `VAT payable · ${MON[+vm.slice(5)-1]}`, vt ? fmM(Math.max(0, vt.net)) : "–", vt ? (vit && vit.status === "Paid" ? `<span class="pos">Paid</span>` : `Due 20 ${MON[+mNext(vm).slice(5)-1]} · SSCL ${fmM(vt.sscl)}`) : "No workings yet")}
+    ${tile('data-go="pay" data-csub2="analysis"', "Forecast profit", fmM(prof), sales ? `${(prof/sales*100).toFixed(1)}% of sales value · ${F.length} project${F.length===1?"":"s"}` : "Add project budgets")}
   </section>`;
 }
 /* ---------- grouped alerts with actions ---------- */
@@ -1576,15 +1632,19 @@ function importSheet(){
 }
 /* Today header: date, freshness and one-tap shortcuts */
 function todayHead(){
-  const vm = vatFocusMonth(), oq = openQueries().length;
-  const sc = (l, attrs, badge) => `<button class="btn small" type="button" ${attrs}>${esc(l)}${badge ? ` <span class="chip warn" style="margin-left:4px">${badge}</span>` : ""}</button>`;
-  return `<section class="stack" style="gap:8px"><div class="spread" style="align-items:baseline"><h2 style="margin:0">Today</h2><span class="note">${fdate(T)}${CACHED_AT ? ` · showing figures saved ${new Date(CACHED_AT).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})}, updating…` : ""}</span></div>
-    <div class="row" style="gap:6px;flex-wrap:wrap">
+  const vm = vatFocusMonth(), oq = openQueries().length, last = D.banks.map(b => b.asOf).filter(Boolean).sort().pop();
+  const wd = new Date(T + "T12:00:00").toLocaleDateString("en-GB", { weekday:"long" });
+  const sc = (l, attrs, badge) => `<button class="qa" type="button" ${attrs}>${esc(l)}${badge ? `<span class="qb">${badge}</span>` : ""}</button>`;
+  return `<section class="hhead"><div class="hh-t">
+      <div class="eyebrow">${wd} · ${fdate(T)}</div>
+      <h2>Financial overview</h2>
+      <div class="note">Nexus Property Developers (Pvt) Ltd · LKR${last ? ` · bank balances as at ${fdate(last)}` : ""}${CACHED_AT ? ` · showing figures saved ${new Date(CACHED_AT).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})}, updating…` : ""}</div></div>
+    <div class="qas">
       ${sc("VAT " + MON[+vm.slice(5)-1], `data-act="gosrchvat" data-m="${vm}"`)}
       ${sc("Queries", 'data-act="queries"', oq || "")}
       ${sc("Month-end", `data-act="gocm" data-m="${mPrev(T.slice(0,7))}"`)}
       ${sc("Monthly pack", 'data-go="reports" data-f="pack"')}
-      ${sc("Tax deadlines", 'data-go="tax" data-f="upcoming"')}
+      ${sc("Tax calendar", 'data-go="tax" data-f="upcoming"')}
       ${isOwnerView && mcpNS ? sc(importState.busy ? "Importing…" : "Import now", 'data-act="importnow"') : ""}
     </div></section>`;
 }
@@ -1617,15 +1677,15 @@ function homeAlerts(){
   { const vm = vatFocusMonth(), v = vatDoc(vm); if(v){ const t = vatTotals(v), bad = vatChecks(vm, v).filter(c => c[0] === "bad").length, it = vatTaxItem(vm, "VAT");
       if(!(it && it.status === "Paid")) A.push({ g: bad ? "urgent" : "week", sev: bad ? "bad" : "warn", t:`${mName(vm)} VAT: LKR ${fm2(Math.max(0,t.net))} payable by 20 ${MON[+mNext(vm).slice(5)-1]}`, d:`Output ${fmM(t.vat)} − input ${fmM(t.ivat)} · SSCL ${fmM(t.sscl)}${bad ? ` · ${bad} check${bad>1?"s":""} to fix` : ""}`, act:"vatgo", m:vm, acts:[act("VAT workings",`data-act="gosrchvat" data-m="${vm}"`,1)] }); } }
   { const R = (D.banktx || []).length ? recRows().filter(x => (!x.m || x.m.warn) && days(x.tx.date, T) <= 45) : []; if(R.length) A.push({ g:"house", sev:"warn", t:`${R.length} bank line${R.length>1?"s":""} to explain`, d:`Not matched to a receipt, bill, tax payment or transfer · net ${fm2(r2(R.reduce((t,x) => t + N(x.tx.credit) - N(x.tx.debit), 0)))}`, go:"cash", acts:[act("Reconcile",'data-go="cash"',1)] }); }
-  { const sk = SYNC && Array.isArray(SYNC.skipped) ? SYNC.skipped : []; if(sk.length) A.push({ g:"house", sev:"warn", t:`${sk.length} item${sk.length>1?"s":""} from the Drive import to check`, d:sk.slice(0,2).map(x => x.what || x.name).join(" · "), act:"importlist", acts:[act("See them",'data-act="importlist"',1)] }); }
   { const ns = (SCANS || []).filter(x => x.status === "Needs checking"); if(ns.length) A.push({ g:"house", sev:"warn", t:`${ns.length} phone scan${ns.length>1?"s":""} need${ns.length>1?"":"s"} retaking or checking`, d:ns.slice(0,2).map(x => x.result || x.kindLabel).join(" · "), go:"home", acts:[] }); }
-  if(!A.length) return D.banks.length ? `<section class="stack"><h3>Needs attention</h3><div class="alert good"><span class="bar"></span><span><span class="t">Nothing needs attention</span><span class="d">No overdue items and no deadlines in the next two weeks</span></span></div></section>` : "";
-  const G = [["urgent","Urgent"],["week","Coming up"],["house","Housekeeping"]];
-  return `<section class="stack"><div class="spread"><h3>To do</h3>${chip(A.length + " item" + (A.length>1?"s":""), A.some(a => a.sev === "bad") ? "bad" : "warn")}</div>
-    ${G.filter(([k]) => A.some(a => a.g === k)).map(([k,l]) => `<div class="agrp"><div class="eyebrow">${l}</div><div class="alerts">${A.filter(a => a.g === k).map(a => `
-      <div class="alert ${a.sev}"><span class="bar"></span><div style="flex:1;min-width:0">
-        <button class="alink" ${a.act ? `data-act="${a.act === "vatgo" ? "gosrchvat" : a.act}"${a.m ? ` data-m="${a.m}"` : ""}` : `data-go="${a.go}"`} ${a.f ? `data-f="${a.f}"` : ""}><span class="t">${esc(a.t)}</span><span class="d">${esc(a.d)}</span></button>
-        <div class="aacts">${a.acts.map(x => `<button class="btn small${x.primary ? " primary" : ""}" ${x.attrs}>${esc(x.l)}</button>`).join("")}</div></div></div>`).join("")}</div></div>`).join("")}
+  const G = [["urgent","Urgent","bad"],["week","Coming up","warn"],["house","Housekeeping",""]];
+  const head = `<div class="hd"><div><h3>Action centre</h3><div class="note">What needs doing, most urgent first</div></div><div class="row" style="gap:6px">${G.map(([k,l,c]) => { const n = A.filter(a => a.g === k).length; return n ? chip(n + " " + l.toLowerCase(), c) : ""; }).join("")}</div></div>`;
+  if(!A.length) return D.banks.length ? `<section class="card ac">${head}<div class="ac-empty">Nothing needs attention · no overdue items and no deadlines in the next two weeks</div></section>` : "";
+  return `<section class="card ac">${head}
+    ${G.filter(([k]) => A.some(a => a.g === k)).map(([k,l]) => `<div class="ac-g">${l}</div>${A.filter(a => a.g === k).map(a => `
+      <div class="ac-r ${a.sev}"><span class="ac-dot"></span>
+        <button class="alink ac-m" ${a.act ? `data-act="${a.act === "vatgo" ? "gosrchvat" : a.act}"${a.m ? ` data-m="${a.m}"` : ""}` : `data-go="${a.go}"`} ${a.f ? `data-f="${a.f}"` : ""}><span class="t">${esc(a.t)}</span><span class="d">${esc(a.d)}</span></button>
+        ${a.acts[0] ? `<button class="btn small${a.acts[0].primary ? " primary" : ""} ac-b" ${a.acts[0].attrs}>${esc(a.acts[0].l)}</button>` : ""}</div>`).join("")}`).join("")}
   </section>`;
 }
 /* payment reminder messages for overdue customers */
@@ -1644,6 +1704,37 @@ function remindSheet(){
       <div class="row" style="margin-top:6px"><button class="btn small primary" type="button" data-act="remcopy" data-i="${i}">Copy message</button></div></div>`).join("")}</div>
   </div></div>`;
   sheet = { col:"_rem" }; if(typeof hostPlace === "function") hostPlace();
+}
+/* documents the team still has to upload (same rules as the morning alert email) */
+const DROP_URL = "https://drive.google.com/drive/folders/1QRDTChfI2KlJEk6x5f5B2om6KpuEDLqb";
+function pendingDocs(){
+  const out = [], dd = Number(T.slice(8,10)), pm = mPrev(T.slice(0,7)), real = x => x && !x.example;
+  const lastImp = r => { const l = (r.log || []).filter(e => /^Imported from (Drive|phone scan)/.test(e.what || "")).map(e => String(e.at || "").slice(0,10)).sort(); return l.length ? l[l.length-1] : ""; };
+  D.banks.filter(real).forEach(b => { if(!b.asOf || days(b.asOf, T) > 7) out.push({ k:"bank", t:`Bank statement – ${b.name}`, d: b.asOf ? `Last statement up to ${fdate(b.asOf)}` : "No statement loaded yet" }); });
+  const lr = D.recv.filter(real).map(lastImp).filter(Boolean).sort().pop();
+  if(D.recv.length && (!lr || days(lr, T) > 7)) out.push({ k:"recv", t:"Customer receipts schedule (weekly)", d: lr ? `Last loaded ${fdate(lr)}` : "Not loaded from Drive yet" });
+  if(dd >= 7){
+    if(!(D.pl || []).some(r => r.month === pm && real(r))) out.push({ k:"tb", t:`Tally trial balance – ${mName(pm)}`, d:"Due by the 7th" });
+    const cm = (D.projects || []).some(p => (p.costMonthly || []).some(x => x.m === pm)) || (D.costs || []).some(c => (c.months || []).includes(pm));
+    if(!cm) out.push({ k:"cost", t:`Tally cost report (projects and admin) – ${mName(pm)}`, d:"Due by the 7th" });
+  }
+  if(dd >= 10 && dd <= 20 && !isClosed(pm)){ const v = vatDoc(pm); if(!v || !(v.in || []).length) out.push({ k:"vat", t:`Supplier VAT invoices – ${mName(pm)}`, d:`Needed for the VAT payment due 20 ${MON[+T.slice(5,7)-1]}` }); }
+  return out;
+}
+function docsText(pd){
+  return `*Nexus Finance – documents to upload* (${fdate(T)})\n\n${pd.map((x,i) => `${i+1}. ${x.t} – ${x.d}`).join("\n")}\n\nPlease upload to the Drive drop folder: ${DROP_URL}\nor photograph them with "Scan a document" in the Nexus Finance Desk. Thank you.`;
+}
+function docsSheet(){
+  const pd = pendingDocs(), txt = docsText(pd);
+  $("#sheetroot").innerHTML = `<div class="sheet-bg" id="sheetbg"><div class="sheet" role="dialog" aria-modal="true" aria-label="Documents to upload">
+    <div class="spread"><h3 style="margin:0">Documents to upload · ${pd.length}</h3><button class="btn small" type="button" data-act="close">Close</button></div>
+    ${pd.length ? `<div class="list" style="display:flex">${pd.map(x => `<div class="item" style="cursor:default;display:block"><div class="t">${esc(x.t)}</div><div class="d">${esc(x.d)}</div></div>`).join("")}</div>
+    <p class="note" style="margin:0">Tap “Open WhatsApp”, choose the team group and press send. The same list goes by email each morning on Mondays and Thursdays.</p>
+    <textarea readonly rows="8" id="docsmsg" style="width:100%;box-sizing:border-box;border:1px solid var(--line);background:var(--surface-2);color:var(--fg);border-radius:10px;padding:8px;font:13px inherit">${esc(txt)}</textarea>
+    <div class="row"><a class="btn small primary" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">Open WhatsApp</a><button class="btn small" type="button" data-act="docscopy">Copy message</button></div>`
+    : `<p class="note">Everything is up to date.</p>`}
+  </div></div>`;
+  sheet = { col:"_docs" }; if(typeof hostPlace === "function") hostPlace();
 }
 async function copyText(t, el){
   try{ await navigator.clipboard.writeText(t); toast("Copied"); return; }catch(e){}
@@ -1722,6 +1813,29 @@ function packData(m){
   const nm = mNext(m), taxRows = D.tax.filter(t => (t.dueDate || "").slice(0,7) === nm || (t.dueDate || "").slice(0,7) === m || (t.status !== "Paid" && t.status !== "Filed" && t.dueDate && t.dueDate < T)).sort((a,b) => (a.dueDate||"").localeCompare(b.dueDate||""));
   return { m, end, ag, byP, coll, top:Object.entries(top).sort((a,b) => b[1]-a[1]).slice(0,10), per, checks, F, taxRows, vat:vatDoc(m), rTot:sum(ro,outR), rOverTot:sum(rOver,outR) };
 }
+/* cash flow for a month built from the bank statement lines (used when no cash flow workbook is loaded) */
+function cfFromBank(m){
+  const R = recRows().filter(x => String(x.tx.date||"").slice(0,7) === m); if(!R.length) return null;
+  const IX = recIndex(), inn = {}, out = {}, cust = [];
+  const add = (o, g, a) => { o[g] = r2((o[g] || 0) + a); };
+  let tr = 0;
+  R.forEach(({tx, m: k}) => {
+    const cr = N(tx.credit), dr = N(tx.debit), type = k && !k.warn ? k.type : (k && k.warn ? k.type : null);
+    if(type === "Transfer between Nexus accounts"){ tr += cr; return; }
+    if(cr > 0){
+      if(type === "Customer receipt"){ const r = IX.rc.find(x => Math.abs(x.amount - cr) < 1 && Math.abs(days(x.date, tx.date)) <= 12); const proj = r ? r.unit.split(" ").slice(0,-1).join(" ") : "Other";
+        add(inn, "Customer receipts – " + proj, cr); cust.push({ l: r ? `${r.customer} · ${r.unit}${r.no ? " · receipt " + r.no : ""}` : tx.desc, a: cr, project: proj }); }
+      else add(inn, type === "Interest" ? "Interest received" : "Other receipts (not yet explained)", cr);
+    } else if(dr > 0){
+      const g = { "Supplier payment":"Supplier and contractor payments", "Tax payment":"Tax (VAT, SSCL, APIT, income tax)", "Director / related party":"Directors and related parties", "Loan or lease":"Loan and lease repayments", "Bank charges":"Financial expenses", "Salaries":"Salaries", "Customer receipt":"Customer refunds" }[type] || (type ? type : "Other payments (not yet explained)");
+      add(out, g, dr);
+    }
+  });
+  const arr = o => Object.entries(o).map(([g,a]) => ({ g, a })).sort((a,b) => b.a - a.a);
+  const ins = arr(inn), outs = arr(out), TI = r2(ins.reduce((t,x) => t + x.a, 0)), TO = r2(outs.reduce((t,x) => t + x.a, 0));
+  const accts = [...new Set(R.map(x => x.tx.account))].join(", ");
+  return { source:`bank statement lines (${accts}); transfers between Nexus accounts of ${fm(tr)} left out`, period: mName(m), inflows: ins, outflows: outs, customers: cust, totalIn: TI, totalOut: TO, net: r2(TI - TO), customersTotal: r2(cust.reduce((t,c) => t + c.a, 0)), fromBank: true };
+}
 /* full cash flow breakdown for the directors' pack */
 function packCashFlow(m, cf, tb){
   const prev = (periodOf(mPrev(m)) || {}).cashflow || null, pm = MONL[+mPrev(m).slice(5)-1], cm = MONL[+m.slice(5)-1];
@@ -1758,7 +1872,7 @@ function packCashFlow(m, cf, tb){
   <p class="pk-note">Customer receipts were ${pct(ins.filter(x => /customer/i.test(x.g)).reduce((t,x) => t + N(x.a), 0), TI)} of cash received${big ? `; the largest payment was ${esc(big.g)} at ${fm(N(big.a))} (${pct(N(big.a), TO)} of payments)` : ""}. Source: ${esc(cf.source || "monthly cash flow workbook")}.</p>`;
 }
 function packHTML(m){
-  const P = packData(m), t = P.vat ? vatTotals(P.vat) : null, cf = P.per.cashflow;
+  const P = packData(m), t = P.vat ? vatTotals(P.vat) : null, cf = P.per.cashflow || cfFromBank(m);
   const tb = (head, rows, foot) => `<table class="pk"><thead><tr>${head.map((h,i) => `<th${i ? ' class="r"' : ""}>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c,i) => `<td${i ? ' class="r"' : ""}>${c}</td>`).join("")}</tr>`).join("")}</tbody>${foot ? `<tfoot><tr>${foot.map((c,i) => `<td${i ? ' class="r"' : ""}>${c}</td>`).join("")}</tr></tfoot>` : ""}</table>`;
   const bk = D.banks.slice().sort((a,b) => N(b.balance) - N(a.balance));
   const qs = (P.per.queries || []), openQ = qs.filter(q => !q.done);
@@ -3018,6 +3132,8 @@ document.addEventListener("click", e => {
     case "recall": ui.recAll = !ui.recAll; render(); return;
     case "queries": queriesSheet(); return;
     case "importlist": importSheet(); return;
+    case "docs": docsSheet(); return;
+    case "docscopy": copyText(docsText(pendingDocs()), $("#docsmsg")); return;
     case "gocm": closeSheetSilently(); ui.view = "reports"; ui.rep = "close"; ui.cm = t.dataset.m; ls.set("nx-view","reports"); render(); window.scrollTo(0,0); return;
     case "vatq": vatRaiseQueries(); return;
     case "qcarry": carryQueries(t.dataset.m); return;
