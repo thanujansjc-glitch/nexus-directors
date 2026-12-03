@@ -1092,7 +1092,7 @@ function bankMatch(tx, IX, all){
     if(r) return { type:"Customer receipt", by:"auto", what:`${r.no ? "Receipt " + r.no : "Receipt"} · ${r.customer} · ${r.unit}` };
     if(/interest|\bint\b|int\.? ?cr/i.test(desc)) return { type:"Interest", by:"auto", what:"" };
   } else {
-    const m = desc.match(/PF\/(\d{6,})\//i);
+    const m = /IRD/i.test(desc) ? desc.match(/PF\/(\d{9})\//i) : null;
     if(m || /\bIRD\b|inland revenue/i.test(desc)){
       if(m && m[1] !== NEXUS_TIN) return { type:"Director / related party", by:"auto", what:`IRD payment for TIN ${m[1]} (not Nexus)` };
       const net = /25$/.test(String(Math.round(amt))) ? amt - 25 : amt;
@@ -1102,10 +1102,16 @@ function bankMatch(tx, IX, all){
     const chq = (desc.match(/\b(\d{6})\b/) || [])[1];
     const p = IX.pp.find(x => (chq && x.ref.includes(chq)) || (Math.abs(x.amount - amt) < 1 && near(x.date, d, 12)));
     if(p) return { type:"Supplier payment", by:"auto", what:`${p.supplier}${p.ref ? " · " + p.ref : ""}` };
-    if(amt < 2500 && /charge|fee|comm|sms|stamp|levy/i.test(desc)) return { type:"Bank charges", by:"auto", what:"" };
+    if(/\bEPF|\bETF/i.test(desc)) return { type:"Payroll – EPF / ETF", by:"auto", what:/ETF/i.test(desc) ? "ETF contribution" : "EPF contribution" };
+    if(/with+old?ing tax|\bWHT\b/i.test(desc)) return { type:"Tax deducted at source", by:"auto", what:"WHT on interest" };
+    if(amt < 10000 && /charge|chgs?\b|fee|comm|sms|stamp|levy/i.test(desc)) return { type:"Bank charges", by:"auto", what:"" };
     if(/lease|loan/i.test(desc)) return { type:"Loan or lease", by:"auto", what:"" };
   }
-  // transfer between Nexus accounts: equal and opposite line in another account within 3 days
+  // transfer between Nexus accounts: the narration names another Nexus account number, or an equal and opposite line in another account within 3 days
+  { const own = D.banks.map(b => String(b.accountNo || "").replace(/\D/g, "")).filter(n => n.length >= 9 && n !== String(tx.accountNo || "").replace(/\D/g, ""));
+    const hit = own.find(n => desc.replace(/\D/g, " ").split(/\s+/).some(w => w.length >= 9 && (w.endsWith(n) || n.endsWith(w))));
+    if(hit && /transfer|tfr|trf/i.test(desc)){ const b = D.banks.find(x => String(x.accountNo || "").replace(/\D/g, "") === hit); return { type:"Transfer between Nexus accounts", by:"auto", what:`${isIn ? "from" : "to"} ${b ? b.name : hit}` }; } }
+  // equal and opposite line
   const o = all.find(y => y.account !== tx.account && Math.abs((N(y.credit) || N(y.debit)) - amt) < 1 && (N(y.credit) > 0) !== isIn && near(y.date, d, 3));
   if(o) return { type:"Transfer between Nexus accounts", by:"auto", what:`${isIn ? "from" : "to"} ${o.account}` };
   return null;
