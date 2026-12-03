@@ -96,6 +96,7 @@ html[data-theme="light"] #nxbar .sep{color:#c3cad1}
     return { collection: colRef, doc: docRef };
   }
   const user = { id: async () => null, me: async () => ({}), can: async () => false, canEdit: async () => false, isOwner: async () => false, profiles: async () => ({}), search: async () => [] };
+  window.NX_DIR = 1;
   window.claude = { use: async name => { const D = await dataP; if(name === "db") return makeDb(D); if(name === "user") return user; return null; } };
 
   function asAt(D){ const s = (D.at || "").slice(0,10); if(!s) return ""; const [y,m,d] = s.split("-").map(Number); return `${d} ${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][m-1]} ${y}`; }

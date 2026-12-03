@@ -96,6 +96,7 @@ html[data-theme="light"] #nxbar .sep{color:#c3cad1}
     return { collection: colRef, doc: docRef };
   }
   const user = { id: async () => null, me: async () => ({}), can: async () => false, canEdit: async () => false, isOwner: async () => false, profiles: async () => ({}), search: async () => [] };
+  window.NX_DIR = 1;
   window.claude = { use: async name => { const D = await dataP; if(name === "db") return makeDb(D); if(name === "user") return user; return null; } };
 
   function asAt(D){ const s = (D.at || "").slice(0,10); if(!s) return ""; const [y,m,d] = s.split("-").map(Number); return `${d} ${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][m-1]} ${y}`; }
@@ -159,7 +160,6 @@ html[data-theme="light"] #nxbar .sep{color:#c3cad1}
 })();
 </script>
 <div id="nxbar" hidden></div>
-
 <title>Nexus Finance Desk</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600;700&family=Public+Sans:wght@400;500;600;700&display=swap">
@@ -583,6 +583,7 @@ const S = {
     {k:"costToDate",l:"Cost to date (LKR)",t:"num"},
     {k:"loanFacility",l:"Loan facility (LKR)",t:"num"},
     {k:"loanOutstanding",l:"Loan outstanding (LKR)",t:"num"},
+    {k:"landPerSqft",l:"Land value per sq.ft (for VAT)",t:"num",hint:"Used to take the land share out of each customer receipt for output VAT"},
     {k:"note",l:"Notes",t:"area",full:1}]},
   units:{ one:"unit", sheet:"Units", fields:[
     {k:"project",l:"Project",t:"project",req:1},
@@ -591,7 +592,9 @@ const S = {
     {k:"sqft",l:"Size (sq.ft)",t:"num"},
     {k:"pricePerSqft",l:"Price per sq.ft",t:"num"},
     {k:"price",l:"Agreed price (LKR)",t:"num",hint:"Leave 0 to use size × rate"},
-    {k:"status",l:"Status",t:"select",o:["Available","Reserved","Booked","Sold"],full:1},
+    {k:"status",l:"Status",t:"select",o:["Available","Reserved","Booked","Sold"],hint:"Sold = sale agreement signed (receipts go into output VAT)"},
+    {k:"signedDate",l:"Sale agreement signed",t:"date",hint:"Receipts before this date go into output VAT in the month of signing"},
+    {k:"landPct",l:"Land share % (override)",t:"num",hint:"Leave blank to use the project's land value per sq.ft"},
     {k:"_h1",l:"Buyer & payment plan",t:"head"},
     {k:"customer",l:"Buyer",t:"text",full:1},
     {k:"bookingDate",l:"Booking date",t:"date"},
@@ -631,6 +634,16 @@ const S = {
     {k:"size",l:"Size wanted",t:"text"},
     {k:"status",l:"Status",t:"select",o:["New","Following up","Converted","Lost"],full:1},
     {k:"remark",l:"Remark",t:"area",full:1}]},
+  banktx:{ one:"bank statement line", sheet:"Bank statement lines", fields:[
+    {k:"account",l:"Account",t:"text",full:1},
+    {k:"date",l:"Date",t:"date"},
+    {k:"ref",l:"Reference / cheque no.",t:"text"},
+    {k:"desc",l:"Description on statement",t:"text",full:1},
+    {k:"debit",l:"Paid out (LKR)",t:"num"},
+    {k:"credit",l:"Paid in (LKR)",t:"num"},
+    {k:"_h1",l:"Reconciliation",t:"head"},
+    {k:"matchType",l:"What it is",t:"select",o:["","Customer receipt","Supplier payment","Tax payment","Transfer between Nexus accounts","Director / related party","Salaries","Loan or lease","Bank charges","Interest","Other"],full:1,hint:"Leave blank to let the app match it automatically"},
+    {k:"matchNote",l:"Note",t:"area",full:1,hint:"e.g. receipt number, supplier, or what the payment was for"}]},
   costs:{ one:"cost budget line", sheet:"Cost budget", fields:[
     {k:"project",l:"Project",t:"project",req:1,full:1},
     {k:"head",l:"Cost head",t:"select",o:["Land","Construction","Consultants","Approvals & fees","Admin","Marketing","Finance cost","Other"],full:1},
@@ -651,7 +664,8 @@ const LABEL = {
   banks:r=>r.name, recv:r=>[r.customer, r.unit && "unit "+r.unit, r.ref].filter(Boolean).join(" · "), pay:r=>[r.supplier, r.ref].filter(Boolean).join(" · "),
   cash:r=>r.description, tax:r=>r.item, pl:r=>fmonth(r.month)+" accounts", bs:r=>"Balance sheet "+fdate(r.date), projects:r=>r.name,
   units:r=>"Unit "+r.unit+" · "+r.project, loans:r=>r.name, costs:r=>r.project+" · "+r.head,
-  book65:r=>"65 St Lawrence "+r.unit+" · "+(r.customer||""), leads65:r=>"Enquiry · "+(r.customer||"")
+  book65:r=>"65 St Lawrence "+r.unit+" · "+(r.customer||""), leads65:r=>"Enquiry · "+(r.customer||""),
+  banktx:r=>[r.account, fdate(r.date), r.desc].filter(Boolean).join(" · ")
 };
 
 /* ---------- state ---------- */
@@ -767,11 +781,11 @@ function syncCard(){
   const state = !s ? chip("Not run yet") : ago > 2 ? chip("Last run "+ago+" days ago","warn") : skipped.length ? chip(skipped.length+" to check","warn") : chip("Up to date","good");
   return `<section class="card stack">
     <div class="spread"><h3>Drive import</h3>${state}</div>
-    <p class="note" style="margin:0">${s ? `Last run ${fdate(String(s.ranAt).slice(0,10))}: ${files.length} file${files.length!==1?"s":""} read, ${changes} record${changes!==1?"s":""} updated.` : "Files saved in the Nexus drop folder on Google Drive are read every day at about 6 pm Sri Lanka time and update this app automatically."}</p>
+    <p class="note" style="margin:0">${s ? `Last run ${fdate(String(s.ranAt).slice(0,10))}: ${files.length} file${files.length!==1?"s":""} read, ${changes} record${changes!==1?"s":""} updated.` : "Files saved in the Nexus drop folder on Google Drive are read every weekday at about 3 pm Sri Lanka time, or straight away with Import now."}</p>
     ${files.length ? `<div class="stmt one">${files.slice(0,5).map(f=>`<div><span>${esc(f.name)}</span><span class="note">${esc(f.result||"")}</span></div>`).join("")}</div>` : ""}
     ${skipped.length ? `<div class="stmt one">${skipped.slice(0,5).map(f=>`<div><span>${esc(f.what||f.name||"Item")}</span><span class="note" style="color:var(--warn)">${esc(f.reason||"needs checking")}</span></div>`).join("")}</div>` : ""}
     <div class="row">${isOwnerView && mcpNS ? `<button class="btn small primary" type="button" data-act="importnow" ${importState.busy?"disabled":""}>${importState.busy ? "Starting…" : "Import new files now"}</button>` : ""}<a class="btn small" style="display:inline-flex;align-items:center;text-decoration:none;color:inherit" href="${DRIVE_URL}" target="_blank" rel="noopener">Open drop folder</a></div>
-    ${importState.msg ? `<p class="note" style="margin:0;${importState.err?"color:var(--bad)":""}">${esc(importState.msg)}</p>` : `<p class="note" style="margin:0">New files are checked every hour from about 9 am to 9 pm Sri Lanka time.</p>`}
+    ${importState.msg ? `<p class="note" style="margin:0;${importState.err?"color:var(--bad)":""}">${esc(importState.msg)}</p>` : `<p class="note" style="margin:0">New files are read every weekday at about 3 pm Sri Lanka time, or straight away with Import now.</p>`}
   </section>`;
 }
 /* ---------- scan a document with the phone camera: photos are stored as assets and listed in "scans"; the Drive import reads them ---------- */
@@ -899,7 +913,7 @@ async function resolveNames(){
 
 /* ---------- views ---------- */
 const TABS = [
-  {id:"home",l:"Home",i:'<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>'},
+  {id:"home",l:"Today",i:'<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>'},
   {id:"cash",l:"Cash & banks",i:'<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/><path d="M16 15h2"/>'},
   {id:"recv",l:"Sales",i:'<path d="M12 19V5"/><path d="M6 11l6-6 6 6"/>'},
   {id:"pay",l:"Costs",i:'<path d="M12 5v14"/><path d="M18 13l-6 6-6-6"/>'},
@@ -957,6 +971,8 @@ function viewHome(){
   const spark = D.banks.length ? forecastChart(fc, true) : "";
   return `
   ${exampleBanner()}
+  ${todayHead()}
+  ${homeAlerts()}
   ${dashTiles()}
   <section class="kpis" hidden>
     <button class="kpi" data-go="recv"><div class="eyebrow">Receivable</div><div class="v">${fmM(rTot)}</div><div class="s">${ro.length} open · ${rOver.length} overdue</div></button>
@@ -965,7 +981,6 @@ function viewHome(){
     <button class="kpi" data-go="tax"><div class="eyebrow">Tax due ≤30d</div><div class="v">${t30.length}</div><div class="s">${fmM(sum(t30,t=>N(t.amount)))} where amounts known</div></button>
   </section>
   ${scanCard()}
-  ${homeAlerts()}
   ${p65Card()}
   ${ffsCard()}
   ${syncCard()}
@@ -994,6 +1009,62 @@ function forecastChart(fc, compact){
     ${lb}</svg>`;
 }
 
+/* ---------- bank reconciliation: every statement line matched to a receipt, bill, tax payment, transfer or tagged ---------- */
+const NEXUS_TIN = "114446548";
+function recIndex(){
+  const rc = {}; D.recv.forEach(r => (r.receipts||[]).forEach(x => { const k = x.no ? "n" + x.no : "d" + x.date + "|" + r.customer; (rc[k] = rc[k] || { no:x.no, date:String(x.date||""), amount:0, customer:r.customer, unit:(r.project||"") + " " + (r.unit||"") }).amount = r2(rc[k].amount + N(x.amount)); }));
+  const pp = []; D.pay.forEach(b => (b.payments||[]).forEach(x => pp.push({ ref:String(x.ref||""), date:String(x.date||""), amount:N(x.amount), supplier:b.supplier })));
+  return { rc:Object.values(rc), pp };
+}
+function bankMatch(tx, IX, all){
+  if(tx.matchType) return { type: tx.matchType, by:"manual", what: tx.matchNote || "" };
+  const amt = N(tx.credit) || N(tx.debit), isIn = N(tx.credit) > 0, d = String(tx.date||""), desc = String(tx.desc||"") + " " + String(tx.ref||"");
+  const near = (a, b, n) => a && b && Math.abs(days(a, b)) <= n;
+  if(isIn){
+    const r = IX.rc.find(x => Math.abs(x.amount - amt) < 1 && near(x.date, d, 12));
+    if(r) return { type:"Customer receipt", by:"auto", what:`${r.no ? "Receipt " + r.no : "Receipt"} · ${r.customer} · ${r.unit}` };
+    if(/interest|\bint\b|int\.? ?cr/i.test(desc)) return { type:"Interest", by:"auto", what:"" };
+  } else {
+    const m = desc.match(/PF\/(\d{6,})\//i);
+    if(m || /\bIRD\b|inland revenue/i.test(desc)){
+      if(m && m[1] !== NEXUS_TIN) return { type:"Director / related party", by:"auto", what:`IRD payment for TIN ${m[1]} (not Nexus)` };
+      const net = /25$/.test(String(Math.round(amt))) ? amt - 25 : amt;
+      const t = D.tax.find(x => x.status === "Paid" && Math.abs(N(x.amount) - net) < 1 && near(x.doneDate, d, 10));
+      return { type:"Tax payment", by:"auto", what: t ? t.item : "IRD payment – not yet recorded against a tax item" , warn: !t };
+    }
+    const chq = (desc.match(/\b(\d{6})\b/) || [])[1];
+    const p = IX.pp.find(x => (chq && x.ref.includes(chq)) || (Math.abs(x.amount - amt) < 1 && near(x.date, d, 12)));
+    if(p) return { type:"Supplier payment", by:"auto", what:`${p.supplier}${p.ref ? " · " + p.ref : ""}` };
+    if(amt < 2500 && /charge|fee|comm|sms|stamp|levy/i.test(desc)) return { type:"Bank charges", by:"auto", what:"" };
+    if(/lease|loan/i.test(desc)) return { type:"Loan or lease", by:"auto", what:"" };
+  }
+  // transfer between Nexus accounts: equal and opposite line in another account within 3 days
+  const o = all.find(y => y.account !== tx.account && Math.abs((N(y.credit) || N(y.debit)) - amt) < 1 && (N(y.credit) > 0) !== isIn && near(y.date, d, 3));
+  if(o) return { type:"Transfer between Nexus accounts", by:"auto", what:`${isIn ? "from" : "to"} ${o.account}` };
+  return null;
+}
+function recRows(){ const IX = recIndex(), all = D.banktx || []; return all.map(tx => Object.assign({ tx }, { m: bankMatch(tx, IX, all) })); }
+function recSection(){
+  const all = D.banktx || [];
+  if(!all.length) return `<section class="card stack"><div class="spread"><h3>Bank reconciliation</h3>${chip("No statement lines yet")}</div><p class="note" style="margin:0">The Drive import saves every line of each bank statement here and matches it to customer receipts, supplier payments, tax payments and transfers between Nexus accounts. Only what can't be matched is listed for you to explain.</p></section>`;
+  const accts = [...new Set(all.map(x => x.account))].sort();
+  const months = [...new Set(all.map(x => String(x.date||"").slice(0,7)))].filter(Boolean).sort();
+  if(!ui.recM || !months.includes(ui.recM)) ui.recM = months[months.length - 1];
+  if(!ui.recA || (ui.recA !== "all" && !accts.includes(ui.recA))) ui.recA = "all";
+  const R = recRows().filter(x => String(x.tx.date||"").slice(0,7) === ui.recM && (ui.recA === "all" || x.tx.account === ui.recA)).sort((a,b) => String(b.tx.date).localeCompare(String(a.tx.date)));
+  const un = R.filter(x => !x.m || x.m.warn), shown = ui.recAll ? R : un;
+  const tot = arr => r2(arr.reduce((t,x) => t + N(x.tx.credit) - N(x.tx.debit), 0));
+  const byType = {}; R.filter(x => x.m && !x.m.warn).forEach(x => { byType[x.m.type] = (byType[x.m.type] || 0) + 1; });
+  return `<section class="stack"><div class="spread"><h3>Bank reconciliation</h3>${un.length ? chip(un.length + " to explain","warn") : chip("All matched","good")}</div>
+    <div class="row" style="gap:6px;flex-wrap:wrap">${months.slice(-4).map(m => `<button class="btn small${m === ui.recM ? " primary" : ""}" data-act="recm" data-m="${m}">${MON[+m.slice(5)-1]} ${m.slice(2,4)}</button>`).join("")}
+      <select data-act="reca" aria-label="Account" style="padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--surface-2);color:var(--fg)"><option value="all"${ui.recA==="all"?" selected":""}>All accounts</option>${accts.map(a => `<option${a===ui.recA?" selected":""}>${esc(a)}</option>`).join("")}</select></div>
+    <div class="card note" style="margin:0">${R.length} line${R.length!==1?"s":""} in ${mName(ui.recM)} · ${R.length - un.length} matched${Object.keys(byType).length ? " (" + Object.entries(byType).map(([k,n]) => n + " " + k.toLowerCase()).join(", ") + ")" : ""} · ${un.length} to explain, net ${fm2(tot(un))}</div>
+    ${shown.length ? `<div class="list">${shown.map(x => { const t = x.tx, inn = N(t.credit) > 0;
+      return `<button class="item" data-edit="banktx:${esc(t.id)}"><div><div class="t">${esc(t.desc || "(no description)")}</div><div class="d">${fdate(t.date)} · ${esc(t.account || "")}${t.ref ? " · " + esc(t.ref) : ""}${x.m ? ` · <span style="color:${x.m.warn ? "var(--warn)" : "var(--good)"}">${esc(x.m.type)}${x.m.what ? ": " + esc(x.m.what) : ""}${x.m.by === "manual" ? " (tagged)" : ""}</span>` : ` · <span style="color:var(--warn)">tap to explain</span>`}</div></div>
+        <div class="amt" style="color:${inn ? "var(--good)" : "var(--fg)"}">${inn ? "+" : "−"}${fm2(N(t.credit) || N(t.debit))}</div></button>`; }).join("")}</div>` : `<p class="note" style="margin:0">Every line in ${mName(ui.recM)} is matched.</p>`}
+    <div class="row"><button class="btn small" data-act="recall">${ui.recAll ? "Show only lines to explain" : "Show all lines"}</button></div>
+  </section>`;
+}
 function viewCash(){
   const fc = forecast(), banks = D.banks.slice().sort((a,b)=>(a.name||"").localeCompare(b.name||""));
   const items = D.cash.slice().sort((a,b)=>(a.date||"").localeCompare(b.date||""));
@@ -1008,6 +1079,7 @@ function viewCash(){
       <div class="amt ${N(b.balance)<0?"neg":""}">${fm(N(b.balance))}<small>${b.asOf && days(b.asOf,T)>7 ? `<span style="color:var(--warn)">as at ${fdate(b.asOf)}</span>` : "as at "+fdate(b.asOf)}</small></div></button>`).join("")}</div>`
       : emptyState("No bank accounts yet. Add each current, savings and escrow account with today's balance.","banks")}
   </section>
+  ${recSection()}
   <section class="card chart stack">
     <div><h3>12-month cash flow forecast</h3><div class="note">Starts from today's bank balances. Adds open customer instalments and future loan drawdowns; subtracts open supplier bills, tax with an amount, loan repayments and interest, and planned items. Anything overdue is placed in this month.</div></div>
     ${forecastChart(fc,false)}
@@ -1131,12 +1203,71 @@ function appReceipts(m){
 const nameKey = s => String(s||"").toLowerCase().replace(/\b(mr|mrs|ms|miss|dr|rev)\b\.?/g," ").replace(/[^a-z ]/g," ").split(/\s+/).filter(w => w.length > 2);
 const sameName = (a,b) => { const A = nameKey(a), B = nameKey(b); return A.some(w => B.includes(w)); };
 /* land share of each receipt, learned from earlier schedules (same project and unit) */
+function unitOf(proj, unit){ return (D.units || []).find(u => u.project === proj && String(u.unit) === String(unit)); }
 function landPctFor(proj, unit){
+  const u = unitOf(proj, unit);
+  if(u && N(u.landPct) > 0) return N(u.landPct) / 100;
+  const pj = (D.projects || []).find(x => x.name === proj), price = u ? (N(u.price) || N(u.sqft) * N(u.pricePerSqft)) : 0;
+  if(pj && N(pj.landPerSqft) > 0 && u && N(u.sqft) > 0 && price > 0) return N(pj.landPerSqft) * N(u.sqft) / price;
+  return landPctHist(proj, unit);
+}
+function landPctHist(proj, unit){
   const docs = (D.vat||[]).slice().sort((a,b) => b.id.localeCompare(a.id));
   for(const v of docs) for(const l of (v.out||[])) if(l.proj === proj && String(l.unit) === String(unit) && N(l.gross) > 0) return N(l.land) / N(l.gross);
   return null;
 }
 function splitReceipt(gross, landPct){ const land = r2(gross * landPct); const value = r2((gross - land) / (1 + VAT_R + SSCL_R)); return { land, value, sscl: r2(value * SSCL_R), vat: r2(value * VAT_R) }; }
+/* ---------- automatic output VAT: receipts from signed customers, land share per unit ---------- */
+const isSigned = u => !!u && u.status === "Sold";
+function autoOutput(m){
+  const lines = [], skipped = [], noRate = [];
+  const byUnit = {}; D.recv.forEach(r => (Array.isArray(r.receipts) ? r.receipts : []).forEach(x => { const k = r.project + "|" + r.unit; (byUnit[k] = byUnit[k] || { project:r.project, unit:r.unit, customer:r.customer, rc:[] }).rc.push({ no: x.no == null ? "" : String(x.no), date: String(x.date||""), amount: N(x.amount), customer: r.customer }); }));
+  Object.values(byUnit).forEach(g => {
+    const u = unitOf(g.project, g.unit), inM = g.rc.filter(x => x.date.slice(0,7) === m);
+    // the same receipt can be split over several instalments: merge by number (or date+amount when unnumbered)
+    const merge = arr => { const o = {}; arr.forEach(x => { const k = x.no ? "n" + x.no : "d" + x.date + "|" + g.customer; if(o[k]) o[k].amount = r2(o[k].amount + x.amount); else o[k] = Object.assign({}, x); }); return Object.values(o); };
+    if(!isSigned(u)){ merge(inM).forEach(x => skipped.push(Object.assign({ project:g.project, unit:g.unit }, x))); return; }
+    const pct = landPctFor(g.project, g.unit);
+    const push = (d, ref, gross, cust, note) => { if(!(gross > 0)) return; if(pct == null){ noRate.push({ project:g.project, unit:g.unit, ref, gross }); return; }
+      lines.push(Object.assign({ d, c:cust, ref, proj:g.project, unit:g.unit, gross, auto:true }, note ? { note } : {}, splitReceipt(gross, pct))); };
+    const sd = String(u.signedDate || "");
+    if(sd && sd.slice(0,7) === m){
+      const before = g.rc.filter(x => x.date < sd), tot = r2(before.reduce((t,x) => t + x.amount, 0));
+      push(sd, "Sale agreement", tot, g.customer, `Received before signing on ${sd}`);
+      merge(inM.filter(x => x.date >= sd)).forEach(x => push(x.date, x.no, x.amount, g.customer));
+    } else if(!sd || sd < mEnd(m)) merge(inM).forEach(x => push(x.date, x.no, x.amount, g.customer));
+    else merge(inM).forEach(x => skipped.push(Object.assign({ project:g.project, unit:g.unit, why:"signed later" }, x)));
+  });
+  lines.sort((a,b) => a.d.localeCompare(b.d) || String(a.ref).localeCompare(String(b.ref)));
+  return { lines, skipped, noRate };
+}
+const outKey = l => /^\d+$/.test(String(l.ref||"").trim()) ? "n" + String(l.ref).trim() : "u" + (l.proj||"") + "|" + (l.unit||"") + "|" + String(l.ref||"").toLowerCase() + "|" + (l.d||"").slice(0,7);
+/* receipts that belong in a month's output VAT but aren't there yet */
+function vatMissing(m){
+  const v = vatDoc(m), have = new Set(((v && v.out) || []).map(outKey)), A = autoOutput(m);
+  const haveAmt = ((v && v.out) || []).map(l => l.d + "|" + r2(N(l.gross)));
+  return { add: A.lines.filter(l => !have.has(outKey(l)) && !(!/^\d+$/.test(String(l.ref)) && haveAmt.includes(l.d + "|" + r2(l.gross)))), skipped: A.skipped, noRate: A.noRate };
+}
+async function vatAutoAdd(m, quiet){
+  if(!db || !canWrite || isClosed(m)) return 0;
+  const X = vatMissing(m); if(!X.add.length) return 0;
+  const v = vatDoc(m), rows = ((v && v.out) || []).concat(X.add).sort((a,b) => String(a.d).localeCompare(String(b.d)));
+  await vatSave(m, { out: rows }, `Output VAT: added ${X.add.length} receipt${X.add.length>1?"s":""} automatically (${X.add.map(l => (l.ref || "") + " " + l.c).join(", ")})`);
+  if(!quiet) toast(`${X.add.length} receipt${X.add.length>1?"s":""} added to ${mName(m)} output VAT`);
+  return X.add.length;
+}
+/* runs after data loads: keeps the open months' output VAT up to date with signed customers' receipts */
+let vatAutoT = 0, vatAutoDone = {};
+function queueVatAuto(){
+  if(!LIVE || !canWrite || !db || !isOwnerView) return; clearTimeout(vatAutoT);
+  vatAutoT = setTimeout(async () => {
+    for(const m of [mPrev(T.slice(0,7)), T.slice(0,7)]){
+      if(isClosed(m) || m < "2026-11") continue;
+      const k = m + "|" + D.recv.length + "|" + D.units.length + "|" + ((vatDoc(m)||{}).out||[]).length; if(vatAutoDone[k]) continue; vatAutoDone[k] = 1;
+      try{ await vatAutoAdd(m, true); }catch(e){}
+    }
+  }, 4000);
+}
 function vatChecks(m, v){
   const C = [], o = (v && v.out) || [], inl = (v && v.in) || [];
   const [y] = m.split("-").map(Number);
@@ -1173,7 +1304,7 @@ function vatChecks(m, v){
       }
     }
   });
-  rc.filter(x => !used.has(x)).forEach(x => C.push(["warn", `In the app but not in the schedule: ${x.no ? "receipt " + x.no : "unnumbered receipt"} · ${x.customer}`, `${x.project} ${x.unit} · ${fm2(x.amount)} on ${fdate(x.date)}${x.no ? "" : " (" + (x.ref||"") + ")"}.`, x]));
+  rc.filter(x => !used.has(x) && isSigned(unitOf(x.project, x.unit))).forEach(x => C.push(["warn", `In the app but not in the schedule: ${x.no ? "receipt " + x.no : "unnumbered receipt"} · ${x.customer}`, `${x.project} ${x.unit} · ${fm2(x.amount)} on ${fdate(x.date)}${x.no ? "" : " (" + (x.ref||"") + ")"}.`, x]));
   // gaps in receipt numbers
   const nos = o.map(l => String(l.ref).trim()).filter(s => /^\d+$/.test(s)).map(Number).sort((a,b)=>a-b);
   for(let k = 1; k < nos.length; k++) for(let g = nos[k-1]+1; g < nos[k]; g++) if(!rc.some(x => x.no === String(g))) C.push(["warn", `Receipt ${g} is missing from the sequence`, `Not in the schedule or the app. If it was cancelled, keep the cancelled copy on file.`]);
@@ -1317,6 +1448,13 @@ function viewVat(){
     </div>
     <div class="row">${can && ((vi && vi.status !== "Paid" && Math.abs(N(vi.amount)-Math.max(0,t.net)) >= 1) || (si && si.status !== "Paid" && Math.abs(N(si.amount)-t.sscl) >= 1)) ? `<button class="btn small primary" data-act="vattax">Put these amounts in the tax list</button>` : ""}${dl ? `<button class="btn small" data-act="vatxl">Download Excel workings</button>` : ""}</div>
   </section>` : ""}
+  ${(() => { const X = vatMissing(m); const unsigned = X.skipped, nr = X.noRate;
+    return `<section class="card stack"><div class="spread"><h3>Output VAT from receipts</h3>${X.add.length ? chip(X.add.length + " to add","warn") : chip("Up to date","good")}</div>
+      <p class="note" style="margin:0">Every receipt from a customer whose sale agreement is signed (unit status Sold) goes in automatically, using the unit's land share. Receipts received before signing go in as one line in the month the agreement is signed.</p>
+      ${X.add.length ? `<div class="stmt one">${X.add.map(l => `<div><span>${esc(l.c)} · ${esc([l.proj, l.unit].join(" "))} · ${l.ref ? esc(l.ref) : "no receipt no."} · ${fdate(l.d)}</span><span>${fm2(l.gross)}</span></div>`).join("")}</div>${can ? `<div class="row"><button class="btn small primary" data-act="vatauto">Add ${X.add.length} receipt${X.add.length>1?"s":""} to output VAT</button></div>` : ""}` : ""}
+      ${unsigned.length ? `<details><summary class="note">${unsigned.length} receipt${unsigned.length>1?"s":""} left out – agreement not signed yet (${fm2(r2(unsigned.reduce((t,x)=>t+x.amount,0)))})</summary><div class="stmt one">${unsigned.map(x => `<div><span>${esc(x.customer)} · ${esc(x.project + " " + x.unit)} · ${fdate(x.date)}</span><span>${fm2(x.amount)}</span></div>`).join("")}</div></details>` : ""}
+      ${nr.length ? `<p class="note" style="margin:0;color:var(--warn)">No land rate for ${nr.map(x => esc(x.project + " " + x.unit)).join(", ")} – set the project's land value per sq.ft or the unit's land share.</p>` : ""}
+    </section>`; })()}
   ${v ? `<section class="stack"><div class="spread"><h3>Checks</h3><div class="row" style="gap:6px;align-items:center">${C.filter(c=>c[0]==="bad").length ? chip(C.filter(c=>c[0]==="bad").length + " to fix","bad") : C.length ? chip(C.length + " to review","warn") : chip("All agree","good")}${can && C.some(c => c[0] !== "info") ? `<button class="btn small" data-act="vatq">Raise as queries</button>` : ""}</div></div>
     ${C.length ? `<div class="list">${C.map(c => `<div class="item" style="cursor:default;border-left:3px solid ${ico[c[0]]}"><div><div class="t">${esc(c[1])}</div><div class="d">${esc(c[2])}</div></div>${c[3] && can ? `<div class="amt"><button class="btn small" data-act="vatadd" data-i="${mi++}">Add</button></div>` : ""}</div>`).join("")}</div>`
       : `<div class="card note">Every line adds up (land + value + SSCL 2.5% + VAT 18% = receipt), every receipt agrees to the app, and every input invoice is 18%.</div>`}
@@ -1409,6 +1547,46 @@ function dashTiles(){
   </section>`;
 }
 /* ---------- grouped alerts with actions ---------- */
+/* the VAT month being worked on: last month until its payment date (20th), then this month */
+const vatFocusMonth = () => Number(T.slice(8,10)) <= 20 ? mPrev(T.slice(0,7)) : T.slice(0,7);
+function openQueries(){ const out = []; (D.periods || []).forEach(p => (p.queries || []).forEach(q => { if(!q.done) out.push({ m:p.id, q }); })); return out.sort((a,b) => a.m.localeCompare(b.m) || (a.q.raisedAt||"").localeCompare(b.q.raisedAt||"")); }
+function queriesSheet(){
+  const oq = openQueries(), by = {}; oq.forEach(x => { const k = x.m + "|" + (x.q.area || ""); (by[k] = by[k] || []).push(x); });
+  const edit = canWrite && !!db;
+  $("#sheetroot").innerHTML = `<div class="sheet-bg" id="sheetbg"><div class="sheet" role="dialog" aria-modal="true" aria-label="Open queries">
+    <div class="spread"><h3 style="margin:0">Open queries · ${oq.length}</h3><button class="btn small" type="button" data-act="close">Close</button></div>
+    ${oq.length ? Object.keys(by).sort().map(k => { const [m, area] = k.split("|"); return `<div class="stack"><div class="spread"><div class="eyebrow">${area ? esc(area) + " · " : "Month-end · "}${mName(m)}</div>
+      <button class="btn small" type="button" ${area === "VAT" ? `data-act="gosrchvat" data-m="${m}"` : `data-act="gocm" data-m="${m}"`}>Open ${area === "VAT" ? "VAT workings" : "month-end"}</button></div>
+      <div class="list" style="display:flex">${by[k].map(x => `<div class="item" style="cursor:default;align-items:flex-start"><div style="display:flex;gap:10px;align-items:flex-start;min-width:0">
+        ${edit && !isClosed(m) ? `<button class="btn small" data-q="${m}:${esc(x.q.id)}" aria-label="Mark as solved" style="flex:none;min-width:40px">☐</button>` : ""}
+        <div style="min-width:0"><div class="t">${esc(x.q.text)}</div><div class="d">Raised ${fdate((x.q.raisedAt||"").slice(0,10))}</div></div></div><div class="amt">${N(x.q.amount) ? fm(x.q.amount) : ""}</div></div>`).join("")}</div></div>`; }).join("") : `<p class="note">No open queries.</p>`}
+  </div></div>`;
+  sheet = { col:"_q" }; if(typeof hostPlace === "function") hostPlace();
+}
+function importSheet(){
+  const s = SYNC || {}, sk = Array.isArray(s.skipped) ? s.skipped : [], fl = Array.isArray(s.files) ? s.files : [];
+  $("#sheetroot").innerHTML = `<div class="sheet-bg" id="sheetbg"><div class="sheet" role="dialog" aria-modal="true" aria-label="Drive import">
+    <div class="spread"><h3 style="margin:0">Drive import${s.ranAt ? " · " + fdate(String(s.ranAt).slice(0,10)) : ""}</h3><button class="btn small" type="button" data-act="close">Close</button></div>
+    ${sk.length ? `<div class="eyebrow">To check</div><div class="list" style="display:flex">${sk.map(x => `<div class="item" style="cursor:default;display:block"><div class="t">${esc(x.what || x.name || "Item")}</div><div class="d">${esc(x.reason || "")}</div></div>`).join("")}</div>` : ""}
+    ${fl.length ? `<div class="eyebrow">Recently read</div><div class="list" style="display:flex">${fl.map(x => `<div class="item" style="cursor:default;display:block"><div class="t">${esc(x.name)}</div><div class="d">${esc(x.result || "")}</div></div>`).join("")}</div>` : ""}
+    ${isOwnerView && mcpNS ? `<div class="row"><button class="btn small primary" type="button" data-act="importnow" ${importState.busy?"disabled":""}>${importState.busy ? "Starting…" : "Import new files now"}</button></div>` : ""}
+  </div></div>`;
+  sheet = { col:"_imp" }; if(typeof hostPlace === "function") hostPlace();
+}
+/* Today header: date, freshness and one-tap shortcuts */
+function todayHead(){
+  const vm = vatFocusMonth(), oq = openQueries().length;
+  const sc = (l, attrs, badge) => `<button class="btn small" type="button" ${attrs}>${esc(l)}${badge ? ` <span class="chip warn" style="margin-left:4px">${badge}</span>` : ""}</button>`;
+  return `<section class="stack" style="gap:8px"><div class="spread" style="align-items:baseline"><h2 style="margin:0">Today</h2><span class="note">${fdate(T)}${CACHED_AT ? ` · showing figures saved ${new Date(CACHED_AT).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})}, updating…` : ""}</span></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap">
+      ${sc("VAT " + MON[+vm.slice(5)-1], `data-act="gosrchvat" data-m="${vm}"`)}
+      ${sc("Queries", 'data-act="queries"', oq || "")}
+      ${sc("Month-end", `data-act="gocm" data-m="${mPrev(T.slice(0,7))}"`)}
+      ${sc("Monthly pack", 'data-go="reports" data-f="pack"')}
+      ${sc("Tax deadlines", 'data-go="tax" data-f="upcoming"')}
+      ${isOwnerView && mcpNS ? sc(importState.busy ? "Importing…" : "Import now", 'data-act="importnow"') : ""}
+    </div></section>`;
+}
 function homeAlerts(){
   const ro = recvOpen(), po = payOpen(), tOpen = taxOpen().sort((a,b)=>(a.dueDate||"").localeCompare(b.dueDate||""));
   const rOver = ro.filter(r => r.dueDate && r.dueDate < T), pSoon = po.filter(p => p.dueDate && days(T,p.dueDate) <= 14);
@@ -1433,13 +1611,19 @@ function homeAlerts(){
   if(stale.length) A.push({ g:"house", sev:"warn", t:`${stale.length} bank balance${stale.length>1?"s":""} not updated in over a week`, d:stale.slice(0,4).map(b=>b.name).join(" · "), go:"cash",
       acts:[ ...(w && assetsNS ? [act("Photograph statement",'data-act="scanbank"',1)] : []), act("Cash & banks",'data-go="cash"')] });
   { const pm = mPrev(T.slice(0,7)); if(Number(T.slice(8,10)) >= 10 && D.periods && loadedPeriods && !isClosed(pm) && D.banks.length) A.push({ g:"house", sev:"warn", t:`${mName(pm)} not closed yet`, d:"Work through the month-end checklist and close the month", go:"reports", f:"close", acts:[act("Open month-end",'data-go="reports" data-f="close"',1), act("Monthly pack",'data-go="reports" data-f="pack"')] }); }
-  { const oq = (D.periods || []).reduce((t,p) => t + (p.queries || []).filter(q => !q.done).length, 0); if(oq){ const pm = (D.periods || []).filter(p => (p.queries||[]).some(q => !q.done)).map(p => p.id).sort()[0]; A.push({ g:"house", sev:"warn", t:`${oq} month-end quer${oq>1?"ies":"y"} open`, d:`Oldest in ${mName(pm)}`, go:"reports", f:"close", acts:[act("Open queries",'data-go="reports" data-f="close"',1)] }); } }
+  { const oq = openQueries(); if(oq.length){ const vq = oq.filter(x => x.q.area === "VAT").length;
+      A.push({ g:"house", sev:"warn", t:`${oq.length} quer${oq.length>1?"ies":"y"} open`, d:`${vq ? vq + " VAT · " : ""}${oq.length - vq} month-end · oldest from ${mName(oq[0].m)}`, act:"queries", acts:[act("See all queries",'data-act="queries"',1)] }); } }
+  { const vm = vatFocusMonth(), v = vatDoc(vm); if(v){ const t = vatTotals(v), bad = vatChecks(vm, v).filter(c => c[0] === "bad").length, it = vatTaxItem(vm, "VAT");
+      if(!(it && it.status === "Paid")) A.push({ g: bad ? "urgent" : "week", sev: bad ? "bad" : "warn", t:`${mName(vm)} VAT: LKR ${fm2(Math.max(0,t.net))} payable by 20 ${MON[+mNext(vm).slice(5)-1]}`, d:`Output ${fmM(t.vat)} − input ${fmM(t.ivat)} · SSCL ${fmM(t.sscl)}${bad ? ` · ${bad} check${bad>1?"s":""} to fix` : ""}`, act:"vatgo", m:vm, acts:[act("VAT workings",`data-act="gosrchvat" data-m="${vm}"`,1)] }); } }
+  { const R = (D.banktx || []).length ? recRows().filter(x => (!x.m || x.m.warn) && days(x.tx.date, T) <= 45) : []; if(R.length) A.push({ g:"house", sev:"warn", t:`${R.length} bank line${R.length>1?"s":""} to explain`, d:`Not matched to a receipt, bill, tax payment or transfer · net ${fm2(r2(R.reduce((t,x) => t + N(x.tx.credit) - N(x.tx.debit), 0)))}`, go:"cash", acts:[act("Reconcile",'data-go="cash"',1)] }); }
+  { const sk = SYNC && Array.isArray(SYNC.skipped) ? SYNC.skipped : []; if(sk.length) A.push({ g:"house", sev:"warn", t:`${sk.length} item${sk.length>1?"s":""} from the Drive import to check`, d:sk.slice(0,2).map(x => x.what || x.name).join(" · "), act:"importlist", acts:[act("See them",'data-act="importlist"',1)] }); }
+  { const ns = (SCANS || []).filter(x => x.status === "Needs checking"); if(ns.length) A.push({ g:"house", sev:"warn", t:`${ns.length} phone scan${ns.length>1?"s":""} need${ns.length>1?"":"s"} retaking or checking`, d:ns.slice(0,2).map(x => x.result || x.kindLabel).join(" · "), go:"home", acts:[] }); }
   if(!A.length) return D.banks.length ? `<section class="stack"><h3>Needs attention</h3><div class="alert good"><span class="bar"></span><span><span class="t">Nothing needs attention</span><span class="d">No overdue items and no deadlines in the next two weeks</span></span></div></section>` : "";
   const G = [["urgent","Urgent"],["week","Coming up"],["house","Housekeeping"]];
-  return `<section class="stack"><div class="spread"><h3>Needs attention</h3>${chip(A.length + " item" + (A.length>1?"s":""), A.some(a => a.sev === "bad") ? "bad" : "warn")}</div>
+  return `<section class="stack"><div class="spread"><h3>To do</h3>${chip(A.length + " item" + (A.length>1?"s":""), A.some(a => a.sev === "bad") ? "bad" : "warn")}</div>
     ${G.filter(([k]) => A.some(a => a.g === k)).map(([k,l]) => `<div class="agrp"><div class="eyebrow">${l}</div><div class="alerts">${A.filter(a => a.g === k).map(a => `
       <div class="alert ${a.sev}"><span class="bar"></span><div style="flex:1;min-width:0">
-        <button class="alink" data-go="${a.go}" ${a.f ? `data-f="${a.f}"` : ""}><span class="t">${esc(a.t)}</span><span class="d">${esc(a.d)}</span></button>
+        <button class="alink" ${a.act ? `data-act="${a.act === "vatgo" ? "gosrchvat" : a.act}"${a.m ? ` data-m="${a.m}"` : ""}` : `data-go="${a.go}"`} ${a.f ? `data-f="${a.f}"` : ""}><span class="t">${esc(a.t)}</span><span class="d">${esc(a.d)}</span></button>
         <div class="aacts">${a.acts.map(x => `<button class="btn small${x.primary ? " primary" : ""}" ${x.attrs}>${esc(x.l)}</button>`).join("")}</div></div></div>`).join("")}</div></div>`).join("")}
   </section>`;
 }
@@ -2216,7 +2400,10 @@ function monthChecks(m){
   return [
     {k:"queries", l:"All queries resolved or carried forward", auto: qOpen === 0, d: qs.length ? (qOpen ? `${qOpen} of ${qs.length} still open` : `All ${qs.length} resolved`) : "No queries raised"},
     {k:"banks", l:"Bank balances updated to month end", auto: banks.length > 0 && bOk === banks.length, d:`${bOk} of ${banks.length} accounts have a balance at or after ${fdate(me)}`},
-    {k:"rec", l:"Bank accounts reconciled to the bank books", d:"Tick when HNB and Peoples current accounts agree to the bank books"},
+    (() => { const R = (D.banktx || []).filter(x => String(x.date||"").slice(0,7) === m); if(!R.length) return {k:"rec", l:"Bank accounts reconciled", d:"No statement lines loaded for this month yet – tick when the bank books agree"};
+      const un = recRows().filter(x => String(x.tx.date||"").slice(0,7) === m && (!x.m || x.m.warn)).length;
+      return {k:"rec", l:"Bank accounts reconciled", auto: un === 0, d: un ? `${un} of ${R.length} statement lines still to explain (Cash & banks → Bank reconciliation)` : `All ${R.length} statement lines matched`}; })(),
+    (() => { const v = vatDoc(m), X = vatMissing(m); return {k:"vat", l:"VAT workings complete", auto: !!v && !X.add.length && !vatChecks(m, v).some(c => c[0] === "bad"), d: !v ? "No VAT workings yet" : X.add.length ? `${X.add.length} receipt${X.add.length>1?"s":""} still to add to output VAT` : "Output agrees to the receipts; no checks to fix"}; })(),
     {k:"recv", l:"Customer receipts for the month entered", d:`${rc} receipt${rc!==1?"s":""} dated in ${name} · LKR ${fm(rt)}`},
     {k:"pay", l:"Supplier bills and payments entered", d:`${billsM} bill${billsM!==1?"s":""} due in ${name} in the app`},
     {k:"tax", l:`Tax due in ${name} filed or paid`, auto: !taxOpen.length, d: taxM.length ? (taxOpen.length ? `${taxOpen.length} of ${taxM.length} still open: ${taxOpen.slice(0,2).map(t=>t.item).join(" · ")}` : `All ${taxM.length} items due in the month filed or paid`) : "Nothing fell due in the month"},
@@ -2767,7 +2954,7 @@ document.addEventListener("click", e => {
   if(d.bwhat){ ui.bWhat = d.bwhat; render(); return; }
   if(d.cm){ ui.cm = d.cm === "-" ? null : d.cm; render(); window.scrollTo(0,0); return; }
   if(d.ck){ toggleCheck(d.ck); return; }
-  if(d.q){ toggleQuery(d.q); return; }
+  if(d.q){ const inSheet = sheet && sheet.col === "_q"; Promise.resolve(toggleQuery(d.q)).then(() => { if(inSheet) setTimeout(queriesSheet, 300); }); return; }
   if(d.uproj){ ui.uProj = d.uproj; render(); return; }
   if(d.uf){ ui.uF = d.uf; render(); return; }
   if(d.add){ if(!db){ toast("Data isn't connected in this view"); return; } openForm(d.add, null, d.preset); return; }
@@ -2825,6 +3012,12 @@ document.addEventListener("click", e => {
     case "closemonth": closeMonth(t.dataset.m); return;
     case "reopen": reopenMonth(t.dataset.m); return;
     case "qadd": addQuery(t.dataset.m, t.dataset.area); return;
+    case "vatauto": vatAutoAdd(ui.vatM); return;
+    case "recm": ui.recM = t.dataset.m; render(); return;
+    case "recall": ui.recAll = !ui.recAll; render(); return;
+    case "queries": queriesSheet(); return;
+    case "importlist": importSheet(); return;
+    case "gocm": closeSheetSilently(); ui.view = "reports"; ui.rep = "close"; ui.cm = t.dataset.m; ls.set("nx-view","reports"); render(); window.scrollTo(0,0); return;
     case "vatq": vatRaiseQueries(); return;
     case "qcarry": carryQueries(t.dataset.m); return;
     case "export": doExport(); return;
@@ -2836,6 +3029,7 @@ document.addEventListener("click", e => {
 document.addEventListener("change", e => {
   if(e.target.id === "scan-cam" || e.target.id === "scan-pick"){ const fs = [...e.target.files]; e.target.value = ""; scanAdd(fs); return; }
   if(e.target.id === "scankind"){ scanUI.kind = e.target.value; return; }
+  if(e.target.dataset && e.target.dataset.act === "reca"){ ui.recA = e.target.value; render(); return; }
   if(e.target.id === "imp-file" && e.target.files[0]){ handleFile(e.target.files[0]); e.target.value = ""; }
   if(e.target.id === "imp-col"){ imp = null; const o = $("#imp-out"); if(o) o.innerHTML = ""; }
   if(sheet && sheet.col === "units" && e.target.closest("#sheetform")) previewSchedule();
@@ -2909,11 +3103,27 @@ function queueSnapshot(){
     }catch(e){ snapLastAt = Date.now(); }
   }, wait);
 }
+/* ---------- speed: redraw once per burst of updates, and start from the figures saved on this device ---------- */
+let rT = 0; function softRender(){ clearTimeout(rT); rT = setTimeout(() => { if(!sheet) render(); }, 40); }
+const CACHE_KEY = "nx-cache1"; let CACHED_AT = null, LIVE = false, cacheT = 0;
+function cacheLoad(){
+  if(window.NX_DIR) return false;
+  try{ const raw = localStorage.getItem(CACHE_KEY); if(!raw) return false; const c = JSON.parse(raw); if(!c || !c.D) return false;
+    COLS.forEach(k => { if(Array.isArray(c.D[k])){ D[k] = c.D[k]; loaded[k] = true; } });
+    if(Array.isArray(c.vat)) D.vat = c.vat; if(Array.isArray(c.periods)){ D.periods = c.periods; loadedPeriods = true; }
+    if(c.SYNC) SYNC = c.SYNC; if(c.FEAS){ FEAS = c.FEAS; FEAS_READY = true; } if(c.FFS) FFS = c.FFS;
+    CACHED_AT = c.at || null; return true; }catch(e){ return false; }
+}
+function cacheSave(){
+  if(window.NX_DIR || !LIVE) return; clearTimeout(cacheT);
+  cacheT = setTimeout(() => { try{ const c = { at:new Date().toISOString(), D:{}, vat:D.vat, periods:D.periods, SYNC, FEAS, FFS }; COLS.forEach(k => c.D[k] = D[k]); const j = JSON.stringify(c); if(j.length < 4500000) localStorage.setItem(CACHE_KEY, j); }catch(e){} }, 2000);
+}
 function setSync(state, txt){ connState = state; $("#syncdot").className = "dot " + (state==="on"?"on":state==="error"||state==="offline"?"err":""); $("#synctxt").textContent = txt; }
 document.body.insertAdjacentHTML("beforeend", `<input type="file" id="scan-cam" accept="image/*" capture="environment" hidden><input type="file" id="scan-pick" accept="image/*,application/pdf" multiple hidden>`);
+if(cacheLoad()) setSync("", "Updating…");
 render();
 (async () => {
-  if(!window.claude || typeof window.claude.use !== "function"){ setSync("offline","Offline"); render(); return; }
+  if(!window.claude || typeof window.claude.use !== "function"){ setSync("offline", CACHED_AT ? "Offline · saved figures" : "Offline"); render(); return; }
   try{ db = await window.claude.use("db"); }catch(e){ db = null; }
   if(!db){ setSync("offline","Sign in to load data"); render(); return; }
   try{ userNS = await window.claude.use("user"); if(userNS){ uid = await userNS.id(); const c = await userNS.can("data.write"); if(c === false) canWrite = false; } }catch(e){}
@@ -2921,18 +3131,20 @@ render();
   try{ isOwnerView = userNS ? await userNS.isOwner() : false; if(isOwnerView) mcpNS = await window.claude.use("mcp"); }catch(e){ mcpNS = null; }
   if(canWrite){ try{ assetsNS = await window.claude.use("assets"); }catch(e){ assetsNS = null; } }
   try{ canAdmin = userNS ? !!(await userNS.canEdit()) : false; }catch(e){ canAdmin = false; }
-  db.collection("vat").onSnapshot(snap => { D.vat = snap.docs.map(d => Object.assign({id:d.id}, d.data())); if(!sheet && ui.view === "tax") render(); queueSnapshot(); }, () => {});
-  db.collection("periods").onSnapshot(snap => { D.periods = snap.docs.map(d => Object.assign({id:d.id}, d.data())); loadedPeriods = true; if(!sheet) render(); queueSnapshot(); }, () => { loadedPeriods = true; });
+  db.collection("vat").onSnapshot(snap => { D.vat = snap.docs.map(d => Object.assign({id:d.id}, d.data())); if(ui.view === "tax" || ui.view === "home") softRender(); queueSnapshot(); cacheSave(); queueVatAuto(); }, () => {});
+  db.collection("periods").onSnapshot(snap => { D.periods = snap.docs.map(d => Object.assign({id:d.id}, d.data())); loadedPeriods = true; softRender(); queueSnapshot(); cacheSave(); }, () => { loadedPeriods = true; });
   if(assetsNS && canWrite) db.collection("scans").onSnapshot(snap => { SCANS = snap.docs.map(d => Object.assign({id:d.id}, d.data())); scansLoaded = true; if(!sheet && (ui.view === "home" || (ui.view === "tax" && ui.tSub === "vat"))) render(); }, () => { scansLoaded = true; });
   if(assetsNS) db.doc("sync/snapshot").onSnapshot(snap => { SNAPPTR = snap.exists ? snap.data() : null; }, () => {});
   setSync("on", canWrite ? "Live" : "Live · view only");
-  db.doc("sync/latest").onSnapshot(snap => { SYNC = snap.exists ? snap.data() : null; if(!sheet && ui.view === "home") render(); }, () => {});
+  db.doc("sync/latest").onSnapshot(snap => { SYNC = snap.exists ? snap.data() : null; if(ui.view === "home") softRender(); cacheSave(); }, () => {});
   db.doc("feasibility/p65").onSnapshot(snap => { FEAS = snap.exists ? snap.data() : null; FEAS_READY = true; if(!sheet && (ui.view === "p65" || ui.view === "home")) render(); }, () => { FEAS_READY = true; });
   db.doc("feasibility/ffs2627").onSnapshot(snap => { FFS = snap.exists ? snap.data() : null; if(!sheet && (ui.view === "p65" || ui.view === "home")) render(); }, () => {});
+  const liveSeen = new Set();
   COLS.forEach(c => {
     db.collection(c).onSnapshot(snap => {
-      D[c] = snap.docs.map(d => Object.assign({id:d.id}, d.data())); loaded[c] = true;
-      if(!sheet) render();
+      D[c] = snap.docs.map(d => Object.assign({id:d.id}, d.data())); loaded[c] = true; liveSeen.add(c);
+      if(liveSeen.size === COLS.length && !LIVE){ LIVE = true; CACHED_AT = null; }
+      softRender(); cacheSave(); if(c === "recv" || c === "units") queueVatAuto();
       queueDirectors();
       queueSnapshot();
     }, err => { loaded[c] = true; setSync("error","Connection lost"); if(!sheet) render(); });
@@ -2940,7 +3152,6 @@ render();
 })();
 })();
 </script>
-
 
 
 
