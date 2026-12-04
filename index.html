@@ -1944,6 +1944,7 @@ function packCashFlow(m, cf, tb){
   <p class="pk-note">Customer receipts were ${pct(ins.filter(x => /customer/i.test(x.g)).reduce((t,x) => t + N(x.a), 0), TI)} of cash received${big ? `; the largest payment was ${esc(/^work in progress/i.test(big.g) ? big.g.replace(/^work in progress\s*[–-]\s*/i, "") + " project costs" : big.g.replace(/^tax:\s*/i, ""))} at ${fm(N(big.a))} (${pct(N(big.a), TO)} of payments)` : ""}. Source: ${esc(cf.source || "monthly cash flow workbook")}.</p>`;
 }
 /* month's costs from the Tally cost report: by project and budget line, plus company overheads */
+const norm_ = v => String(v || "").toLowerCase().replace(/[^a-z0-9]/g, "").replace(/s$/, "");
 function packCosts(m, tb){
   const cm = MONL[+m.slice(5)-1], pm = mPrev(m), order = ["26B Nelson","29 St Lawrence","65 St Lawrence"];
   const P = (D.projects || []).filter(p => D.costs.some(c => c.project === p.name)).sort((a,b) => order.indexOf(a.name) - order.indexOf(b.name));
@@ -1964,7 +1965,7 @@ function packCosts(m, tb){
   let h = `<h2>7. Costs for the month · ${mName(m)}</h2>
   ${tb(["", cm].concat(hasPrev ? [pmL] : []).concat(["Spent to date","Budget","% spent"]), sumRows, ["Total spent in " + cm, fm(T_)].concat(hasPrev ? [""] : []).concat(["","",""]))}`;
   lines.filter(x => x.L.length).forEach(x => {
-    h += `<h3>${esc(x.p.name)} · ${fm(x.tot)}</h3>${tb(["Budget line","This month","Spent to date","Budget","Remaining"], x.L.map(l => [`${esc(l.item)}<div class="pk-note" style="font-size:11px">${l.led.map(([n,a]) => `${esc(n)} ${fm(a)}`).join(" · ")}</div>`, fm(l.a), fm(l.spent), fm(l.bud), l.bud - l.spent < -1 ? `<span style="color:#b42318">(${fm(l.spent - l.bud)})</span>` : fm(l.bud - l.spent)]), ["Total", fm(x.L.reduce((t,l) => t + l.a, 0)), "", "", ""])}`;
+    h += `<h3>${esc(x.p.name)} · ${fm(x.tot)}</h3>${tb(["Budget line","This month","Spent to date","Budget","Remaining"], x.L.map(l => [`${esc(l.item)}${l.led.length > 1 || (l.led[0] && norm_(l.led[0][0]) !== norm_(l.item)) ? `<span class="pk-led">${l.led.map(([n,a]) => l.led.length > 1 ? `${esc(n)} ${fm(a)}` : esc(n)).join(" · ")}</span>` : ""}`, fm(l.a), fm(l.spent), fm(l.bud), l.bud - l.spent < -1 ? `<span style="color:#b42318">(${fm(l.spent - l.bud)})</span>` : fm(l.bud - l.spent)]), ["Total", fm(x.L.reduce((t,l) => t + l.a, 0)), "", "", ""])}`;
     const over = x.L.filter(l => l.spent > l.bud + 1);
     if(over.length) h += `<p class="pk-note">Lines now above budget: ${over.map(l => `${esc(l.item)} by ${fm(l.spent - l.bud)}`).join(", ")}.</p>`;
   });
@@ -2012,7 +2013,7 @@ function cfWithCosts(m, cf){
 }
 function packHTML(m){
   const P = packData(m), t = P.vat ? vatTotals(P.vat) : null, cf = P.per.cashflow || cfWithCosts(m, cfFromBank(m));
-  const tb = (head, rows, foot) => `<table class="pk"><thead><tr>${head.map((h,i) => `<th${i ? ' class="r"' : ""}>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c,i) => `<td${i ? ' class="r"' : ""}>${c}</td>`).join("")}</tr>`).join("")}</tbody>${foot ? `<tfoot><tr>${foot.map((c,i) => `<td${i ? ' class="r"' : ""}>${c}</td>`).join("")}</tr></tfoot>` : ""}</table>`;
+  const tb = (head, rows, foot) => `<div class="pk-tw"><table class="pk"><thead><tr>${head.map((h,i) => `<th${i ? ' class="r"' : ""}>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c,i) => `<td${i ? ' class="r"' : ""}>${c}</td>`).join("")}</tr>`).join("")}</tbody>${foot ? `<tfoot><tr>${foot.map((c,i) => `<td${i ? ' class="r"' : ""}>${c}</td>`).join("")}</tr></tfoot>` : ""}</table></div>`;
   const bk = D.banks.slice().sort((a,b) => N(b.balance) - N(a.balance));
   const qs = (P.per.queries || []), openQ = qs.filter(q => !q.done);
   const b65 = (D.book65 || []).filter(b => b.status !== "Cancelled");
@@ -2043,9 +2044,11 @@ const PACK_CSS = `.pack{background:#fff;color:#1c2127;font:13px/1.45 "Segoe UI",
 .pk-org{font-weight:600;color:#2e8b47}.pk-sub,.pk-note{color:#59636e}.pk-foot{color:#59636e;font-size:11px;margin-top:24px;border-top:1px solid #d6dbe0;padding-top:8px}
 .pk-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}.pk-kpis div{border:1px solid #d6dbe0;border-radius:8px;padding:8px 10px}.pk-kpis span{display:block;font-size:11px;color:#59636e;text-transform:uppercase;letter-spacing:.04em}.pk-kpis b{font-size:16px}
 table.pk{width:100%;border-collapse:collapse;margin:6px 0}table.pk th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#59636e;border-bottom:1px solid #1c2127;padding:5px 6px}
-table.pk td{padding:5px 6px;border-bottom:1px solid #e6e9ec}table.pk .r{text-align:right;white-space:nowrap}table.pk tfoot td{font-weight:700;border-top:1.5px solid #1c2127;border-bottom:none}
+.pk-tw{overflow-x:auto;margin:6px 0}.pk-tw table.pk{margin:0}
+table.pk th,table.pk td{white-space:normal;text-align:left;border-top:none}table.pk td{padding:5px 6px;border-bottom:1px solid #e6e9ec;vertical-align:top}table.pk .r{text-align:right;white-space:nowrap}
+table.pk .pk-led{display:block;font-size:11px;color:#59636e;margin-top:1px}table.pk tfoot td{font-weight:700;border-top:1.5px solid #1c2127;border-bottom:none}
 .pk-q{margin:6px 0 0 18px;padding:0}.pk-q li{margin-bottom:4px}
-@media (max-width:600px){.pack{padding:16px}.pk-kpis{grid-template-columns:repeat(2,1fr)}}`;
+@media (max-width:600px){.pack{padding:14px;font-size:12px}.pk-kpis{grid-template-columns:repeat(2,1fr)}table.pk th,table.pk td{padding:4px 4px;font-size:11.5px}table.pk th{letter-spacing:0}table.pk td:first-child{min-width:120px}}`;
 function repPack(){
   if(!ui.packM) ui.packM = mPrev(T.slice(0,7));
   const m = ui.packM;
