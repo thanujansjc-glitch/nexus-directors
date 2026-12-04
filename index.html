@@ -1908,8 +1908,8 @@ function packCashFlow(m, cf, tb){
   const row = (label, a, tot, pv) => [label, fm(a), pct(a, tot)].concat(prev ? [pv == null ? "–" : fm(pv)] : []);
   const ins = (cf.inflows || []).filter(x => N(x.a)), outs = (cf.outflows || []).filter(x => N(x.a));
   const TI = N(cf.totalIn), TO = N(cf.totalOut);
-  const grp = g => /^work in progress/i.test(g) ? "Project spending" : /^tax/i.test(g) ? "Tax payments" : /transfer/i.test(g) ? "Transfers to Nexus's own accounts" : /director/i.test(g) ? "Directors" : "Running costs";
-  const order = ["Project spending","Running costs","Tax payments","Directors","Transfers to Nexus's own accounts"];
+  const grp = g => /^work in progress/i.test(g) ? "Project spending" : /^tax/i.test(g) ? "Tax payments" : /transfer/i.test(g) ? "Transfers to Nexus's own accounts" : /director/i.test(g) ? "Directors" : /loan|lease|bank charge|financ/i.test(g) ? "Finance costs" : "Running costs";
+  const order = ["Project spending","Running costs","Finance costs","Tax payments","Directors","Transfers to Nexus's own accounts"];
   const G = {}; outs.forEach(x => { (G[grp(x.g)] = G[grp(x.g)] || []).push(x); });
   const outRows = [];
   order.filter(k => G[k]).forEach(k => {
@@ -1970,9 +1970,29 @@ function cfWithCosts(m, cf){
   const proj = (D.projects || []).map(p => ({ n:p.name, a:N(((p.costMonthly || []).find(x => x.m === m) || {}).a) })).filter(x => x.a).sort((a,b) => order.indexOf(a.n) - order.indexOf(b.n));
   if(!proj.length && !(ov && N(ov.total))) return cf;
   const outs = proj.map(x => ({ g:"Work in progress – " + x.n, a:r2(x.a) })).concat(ov && N(ov.total) ? [{ g:"Company overheads (admin)", a:r2(N(ov.total)) }] : []);
+  /* add what the expenses file does not cover, from the bank lines: directors' drawings, loan and lease repayments, tax paid to the IRD,
+     tax deducted from interest, bank charges (less those already in the file), refunds and lines tagged Other.
+     Supplier payments, salaries and EPF/ETF are left out because the expenses file already has them. */
+  const extra = {}, skipped = []; const addX = (g, a) => { extra[g] = r2((extra[g] || 0) + a); };
+  const fileBank = sum(D.costs, c => sum(c.items || [], it => sum((it.ledger || []).filter(lg => /bank charge/i.test(lg.item)), lg => N((lg.mon || {})[m])))) + (ov ? sum((ov.lines || []).filter(l => /bank charge/i.test(l.l)), l => N(l.a)) : 0);
+  const payeeTax = ov ? (ov.lines || []).filter(l => /payee|apit|paye/i.test(l.l)).map(l => N(l.a)) : [];
+  let bankCh = 0;
+  recRows().filter(x => String(x.tx.date||"").slice(0,7) === m && N(x.tx.debit) > 0).forEach(({tx, m: k}) => {
+    const dr = N(tx.debit), type = k ? k.type : null;
+    if(type === "Director / related party") addX("Directors' drawings and related parties", dr);
+    else if(type === "Loan or lease") addX("Loan and lease repayments", dr);
+    else if(type === "Tax payment"){ const net = /25$/.test(String(Math.round(dr))) ? dr - 25 : dr; if(payeeTax.some(v => Math.abs(v - net) < 1)) return; addX("Tax paid to the Inland Revenue", dr); }
+    else if(type === "Tax deducted at source") addX("Tax deducted from interest (WHT)", dr);
+    else if(type === "Bank charges") bankCh += dr;
+    else if(type === "Customer receipt") addX("Customer refunds", dr);
+    else if(type === "Other") addX("Other payments", dr);
+    else if(!type || (k && k.warn)) skipped.push(dr);
+  });
+  if(bankCh - fileBank >= 1) addX("Bank charges", r2(bankCh - fileBank));
+  Object.entries(extra).forEach(([g,a]) => outs.push({ g, a }));
   const base = cf || { inflows:[], customers:[], totalIn:0, customersTotal:0, period:mName(m) };
   const TO = r2(outs.reduce((t,x) => t + x.a, 0)), src = (per.projectCosts && per.projectCosts.source) || (ov && ov.source) || "monthly expenses file";
-  return Object.assign({}, base, { outflows: outs, totalOut: TO, net: r2(N(base.totalIn) - TO), source: `cash received from ${cf ? "the bank statement lines" : "–"}; cash paid out = actual costs from ${src.replace(/ \(ADMIN sheet\)/, "")}` });
+  return Object.assign({}, base, { outflows: outs, totalOut: TO, net: r2(N(base.totalIn) - TO), source: `cash received from ${cf ? "the bank statement lines" : "–"}; cash paid out = actual costs from ${src.replace(/ \(ADMIN sheet\)/, "")}, plus directors' drawings, loans, tax, bank charges and other items from the bank statements that the expenses file does not cover${skipped.length ? `. ${skipped.length} bank payment${skipped.length>1?"s":""} of ${fm(sum(skipped, v => v))} not yet explained are left out, because some (such as supplier cheques) are already in the expenses file; tag them in Bank reconciliation if any are drawings or other costs` : ""}` });
 }
 function packHTML(m){
   const P = packData(m), t = P.vat ? vatTotals(P.vat) : null, cf = P.per.cashflow || cfWithCosts(m, cfFromBank(m));
