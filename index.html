@@ -1934,6 +1934,36 @@ function packCashFlow(m, cf, tb){
   ${custRows.length ? `<h3>Customer receipts by customer</h3>${tb(["Customer / unit", "LKR", ""], custRows, ["Total customer receipts", fm(N(cf.customersTotal) || cust.reduce((t,c) => t + N(c.a), 0)), `${cust.length} receipts`])}` : ""}
   <p class="pk-note">Customer receipts were ${pct(ins.filter(x => /customer/i.test(x.g)).reduce((t,x) => t + N(x.a), 0), TI)} of cash received${big ? `; the largest payment was ${esc(big.g)} at ${fm(N(big.a))} (${pct(N(big.a), TO)} of payments)` : ""}. Source: ${esc(cf.source || "monthly cash flow workbook")}.</p>`;
 }
+/* month's costs from the Tally cost report: by project and budget line, plus company overheads */
+function packCosts(m, tb){
+  const cm = MONL[+m.slice(5)-1], pm = mPrev(m), order = ["26B Nelson","29 St Lawrence","65 St Lawrence"];
+  const P = (D.projects || []).filter(p => D.costs.some(c => c.project === p.name)).sort((a,b) => order.indexOf(a.name) - order.indexOf(b.name));
+  const lines = P.map(p => { const L = [];
+    D.costs.filter(c => c.project === p.name).forEach(c => (c.items || []).forEach(it => {
+      const lg = (it.ledger || []).filter(x => N((x.mon || {})[m])); if(!lg.length) return;
+      L.push({ head:c.head, item:it.item, a: lg.reduce((t,x) => t + N(x.mon[m]), 0), led: lg.map(x => [x.item, N(x.mon[m])]).sort((a,b) => b[1]-a[1]), spent:N(it.actual), bud:N(it.amount) });
+    }));
+    const mon = (p.costMonthly || []).find(x => x.m === m), prv = (p.costMonthly || []).find(x => x.m === pm);
+    return { p, L: L.sort((a,b) => b.a - a.a), tot: mon ? N(mon.a) : L.reduce((t,x) => t + x.a, 0), prev: prv ? N(prv.a) : null, f: budgetFigures(p) }; });
+  const per = periodOf(m) || {}, ov = per.overheads && per.overheads.lines ? per.overheads : null, ovPrev = ((periodOf(pm) || {}).overheads || {}).total;
+  const any = lines.some(x => x.tot) || ov;
+  if(!any) return `<h2>7. Costs for the month</h2><p class="pk-note">No cost report loaded for ${mName(m)} yet. Upload the monthly Tally cost report (projects and admin) to the Drive drop folder, folder 4.</p>`;
+  const pmL = MONL[+pm.slice(5)-1], hasPrev = lines.some(x => x.prev != null) || ovPrev != null;
+  const sumRows = lines.filter(x => x.tot || x.f.spent).map(x => [esc(x.p.name), fm(x.tot)].concat(hasPrev ? [x.prev == null ? "–" : fm(x.prev)] : []).concat([fm(x.f.spent), fm(x.f.budget), x.f.used.toFixed(1) + "%"]));
+  if(ov) sumRows.push(["Company overheads (admin)", fm(N(ov.total))].concat(hasPrev ? [ovPrev == null ? "–" : fm(N(ovPrev))] : []).concat(["–","–","–"]));
+  const T_ = lines.reduce((t,x) => t + x.tot, 0) + (ov ? N(ov.total) : 0);
+  let h = `<h2>7. Costs for the month · ${mName(m)}</h2>
+  ${tb(["", cm].concat(hasPrev ? [pmL] : []).concat(["Spent to date","Budget","% spent"]), sumRows, ["Total spent in " + cm, fm(T_)].concat(hasPrev ? [""] : []).concat(["","",""]))}`;
+  lines.filter(x => x.L.length).forEach(x => {
+    h += `<h3>${esc(x.p.name)} · ${fm(x.tot)}</h3>${tb(["Budget line","This month","Spent to date","Budget","Remaining"], x.L.map(l => [`${esc(l.item)}<div class="pk-note" style="font-size:11px">${l.led.map(([n,a]) => `${esc(n)} ${fm(a)}`).join(" · ")}</div>`, fm(l.a), fm(l.spent), fm(l.bud), l.bud - l.spent < -1 ? `<span style="color:#b42318">(${fm(l.spent - l.bud)})</span>` : fm(l.bud - l.spent)]), ["Total", fm(x.L.reduce((t,l) => t + l.a, 0)), "", "", ""])}`;
+    const over = x.L.filter(l => l.spent > l.bud + 1);
+    if(over.length) h += `<p class="pk-note">Lines now above budget: ${over.map(l => `${esc(l.item)} by ${fm(l.spent - l.bud)}`).join(", ")}.</p>`;
+  });
+  if(ov){ const ol = ov.lines.slice().sort((a,b) => N(b.a) - N(a.a));
+    h += `<h3>Company overheads (admin) · ${fm(N(ov.total))}</h3>${tb(["Expense","LKR"], ol.map(l => [esc(l.l), fm(N(l.a))]), ["Total overheads", fm(N(ov.total))])}`; }
+  h += `<p class="pk-note">Source: ${esc((per.projectCosts && per.projectCosts.source) || (ov && ov.source) || "Tally cost report")}. Remaining = budget line less spent to date; amounts in brackets are above budget.</p>`;
+  return h;
+}
 function packHTML(m){
   const P = packData(m), t = P.vat ? vatTotals(P.vat) : null, cf = P.per.cashflow || cfFromBank(m);
   const tb = (head, rows, foot) => `<table class="pk"><thead><tr>${head.map((h,i) => `<th${i ? ' class="r"' : ""}>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c,i) => `<td${i ? ' class="r"' : ""}>${c}</td>`).join("")}</tr>`).join("")}</tbody>${foot ? `<tfoot><tr>${foot.map((c,i) => `<td${i ? ' class="r"' : ""}>${c}</td>`).join("")}</tr></tfoot>` : ""}</table>`;
@@ -1953,10 +1983,11 @@ function packHTML(m){
   ${t ? tb(["","LKR"], [["Output VAT on cash received from customers", fm(t.vat)], ["Less input VAT paid to suppliers", "(" + fm(t.ivat) + ")"], ...(t.bf ? [["Less excess input brought forward", "(" + fm(t.bf) + ")"]] : []), ["Net VAT payable", fm(Math.max(0, t.net))], ["SSCL payable (2.5% of value of supply)", fm(t.sscl)]], ["Value of supply (box A)", fm(t.value)]) : `<p class="pk-note">No VAT workings for ${mName(m)} yet.</p>`}
   <h2>5. Tax deadlines</h2>${P.taxRows.length ? tb(["Item","Due","Amount","Status"], P.taxRows.map(x => [esc(x.item), fdate(x.dueDate), N(x.amount) ? fm(N(x.amount)) : "–", esc(x.status + (x.status !== "Paid" && x.status !== "Filed" && x.dueDate < T ? " · overdue" : ""))])) : `<p class="pk-note">No tax items due.</p>`}
   <h2>6. Project budgets</h2>${P.F.length ? tb(["Project","Budget","Spent","% spent","Forecast final","Forecast profit"], P.F.map(f => [esc(f.name), fmM(f.budget), fmM(f.spent), f.used.toFixed(0) + "%", fmM(f.eac), `${fmM(f.profit)} (${f.margin.toFixed(1)}%)`])) : `<p class="pk-note">No project budgets loaded.</p>`}
-  <h2>7. Month-end close · ${mName(m)}</h2>
+  ${packCosts(m, tb)}
+  <h2>8. Month-end close · ${mName(m)}</h2>
   <p class="pk-note">Status: <b>${esc(P.per.status || "Open")}</b>${P.per.closedAt ? " · closed " + fdate(String(P.per.closedAt).slice(0,10)) : ""} · checklist ${Object.values(P.checks).filter(c => c && c.done).length} of ${Object.keys(P.checks).length || 0} ticked · ${openQ.length} open quer${openQ.length === 1 ? "y" : "ies"}</p>
   ${openQ.length ? `<ol class="pk-q">${openQ.map(q => `<li>${esc(q.text)}</li>`).join("")}</ol>` : ""}
-  ${b65.length || (D.leads65 || []).length ? `<h2>8. 65 St Lawrence bookings</h2><p class="pk-note">${b65.filter(b => b.status === "Confirmed").length} confirmed and ${b65.filter(b => b.status === "Neutral").length} neutral of 46 apartments · ${(D.leads65 || []).filter(l => l.status === "New" || l.status === "Following up").length} enquiries open${b65.length ? " · " + b65.map(b => `${esc(b.unit)} ${esc(b.customer)}`).join(", ") : ""}</p>` : ""}
+  ${b65.length || (D.leads65 || []).length ? `<h2>9. 65 St Lawrence bookings</h2><p class="pk-note">${b65.filter(b => b.status === "Confirmed").length} confirmed and ${b65.filter(b => b.status === "Neutral").length} neutral of 46 apartments · ${(D.leads65 || []).filter(l => l.status === "New" || l.status === "Following up").length} enquiries open${b65.length ? " · " + b65.map(b => `${esc(b.unit)} ${esc(b.customer)}`).join(", ") : ""}</p>` : ""}
   <p class="pk-foot">Figures as recorded in the Nexus Finance Desk on ${fdate(T)}. Bank balances are as at the dates shown; budgets are forecast final costs.</p>
 </div>`;
 }
