@@ -1488,6 +1488,49 @@ async function vatExport(){
     await dl.save({ filename:`VAT workings ${mName(m)}.xlsx`, data: new Uint8Array(X.write(wb, { bookType:"xlsx", type:"array" })) });
   }catch(e){ if(!(e && e.code === "declined")) toast("Couldn't prepare the file."); }
 }
+/* actual cost sheet: every budget line and ledger per project, with each month loaded from the Tally cost report, plus company overheads */
+async function costSheetExport(){
+  if(!dl){ toast("Downloads aren't available here"); return; }
+  try{
+    const X = await loadXLSX(), wb = X.utils.book_new();
+    const order = ["26B Nelson","29 St Lawrence","65 St Lawrence"];
+    const P = D.projects.filter(p => D.costs.some(c => c.project === p.name)).sort((a,b) => order.indexOf(a.name) - order.indexOf(b.name));
+    const months = [...new Set(D.costs.flatMap(c => (c.items || []).flatMap(it => (it.ledger || []).flatMap(lg => Object.keys(lg.mon || {})))))].sort();
+    const first = months[0], prevLbl = first ? `Spent to ${fdate(mPrev(first) + "-" + String(new Date(+mPrev(first).slice(0,4), +mPrev(first).slice(5), 0).getDate()).padStart(2,"0"))}` : "Spent before";
+    const head = ["Cost head","Group","Line","Budget line","Ledger (Tally)","Budget", prevLbl].concat(months.map(m => mName(m))).concat(["Spent to date","Remaining","% used"]);
+    const r2_ = v => Math.round(v * 100) / 100;
+    const summary = [["Actual cost sheet – Nexus Property Developers (Pvt) Ltd"],[`Prepared ${fdate(T)} from the Tally cost reports loaded in the Finance Desk. LKR.`],[],["Project","Budget", prevLbl].concat(months.map(m => mName(m))).concat(["Spent to date","Remaining","% used"])];
+    P.forEach(p => {
+      const rows = [head]; let tb = 0, tp = 0, tm = months.map(() => 0), ts = 0;
+      D.costs.filter(c => c.project === p.name).sort((a,b) => String(a.head).localeCompare(String(b.head))).forEach(c => { const un = r2_(N(c.actual) - sum(c.items || [], it => N(it.actual)));
+        if(Math.abs(un) >= 1){ rows.push([c.head, "", "", "Spent, not yet allocated to a line", "", "", un].concat(months.map(() => "")).concat([un, "", ""])); tp += un; ts += un; }
+        (c.items || []).slice().sort((a,b) => N(a.line) - N(b.line)).forEach(it => {
+        const lgs = (it.ledger && it.ledger.length) ? it.ledger : [{ item:"", amount:N(it.actual) }];
+        lgs.forEach((lg, k) => {
+          const mv = months.map(m => N((lg.mon || {})[m])), sp = N(lg.amount), before = r2_(sp - mv.reduce((a,b) => a + b, 0)), bud = k === 0 ? N(it.amount) : "";
+          rows.push([c.head, it.group || "", it.line || "", it.item, lg.item, bud, before].concat(mv.map(v => v || "")).concat([sp, k === 0 ? r2_(N(it.amount) - N(it.actual)) : "", k === 0 && N(it.amount) ? r2_(N(it.actual) / N(it.amount) * 100) : ""]));
+          if(k === 0) tb += N(it.amount); tp += before; mv.forEach((v,i) => tm[i] += v); ts += sp;
+        });
+      }); });
+      rows.push(["Total","","","","", r2_(tb), r2_(tp)].concat(tm.map(r2_)).concat([r2_(ts), r2_(tb - ts), tb ? r2_(ts / tb * 100) : ""]));
+      const ws = X.utils.aoa_to_sheet(rows); ws["!cols"] = head.map((h,i) => ({ wch: [16,26,6,34,34][i] || 15 })); ws["!autofilter"] = { ref: X.utils.encode_range({ s:{r:0,c:0}, e:{r:rows.length-2,c:head.length-1} }) };
+      X.utils.book_append_sheet(wb, ws, p.name.slice(0,31));
+      summary.push([p.name, r2_(tb), r2_(tp)].concat(tm.map(r2_)).concat([r2_(ts), r2_(tb - ts), tb ? r2_(ts / tb * 100) : ""]));
+    });
+    const ov = (D.periods || []).filter(x => x.overheads && x.overheads.lines).sort((a,b) => String(a.id).localeCompare(String(b.id)));
+    if(ov.length){
+      const labels = [...new Set(ov.flatMap(x => x.overheads.lines.map(l => l.l)))];
+      const rows = [["Company overheads (Admin)"].concat(ov.map(x => mName(x.month || x.id))).concat(["Total"])];
+      labels.forEach(l => { const v = ov.map(x => N((x.overheads.lines.find(y => y.l === l) || {}).a)); rows.push([l].concat(v.map(a => a || "")).concat([v.reduce((a,b) => a + b, 0)])); });
+      const t = ov.map(x => N(x.overheads.total)); rows.push(["Total"].concat(t).concat([t.reduce((a,b) => a + b, 0)]));
+      const ws = X.utils.aoa_to_sheet(rows); ws["!cols"] = [{ wch:34 }].concat(rows[0].slice(1).map(() => ({ wch:15 }))); X.utils.book_append_sheet(wb, ws, "Admin overheads");
+      summary.push([], ["Company overheads (Admin sheet)"].concat(ov.map(x => mName(x.month || x.id) + ": " + fm(N(x.overheads.total)))));
+    }
+    const sws = X.utils.aoa_to_sheet(summary); sws["!cols"] = [{ wch:30 }].concat(summary[3].slice(1).map(() => ({ wch:16 })));
+    X.utils.book_append_sheet(wb, sws, "Summary"); wb.SheetNames.unshift(wb.SheetNames.pop());
+    await dl.save({ filename:`Nexus actual cost sheet ${months.length ? mName(months[months.length-1]) : fdate(T)}.xlsx`, data: new Uint8Array(X.write(wb, { bookType:"xlsx", type:"array" })) });
+  }catch(e){ if(!(e && e.code === "declined")) toast("Couldn't prepare the file."); }
+}
 function viewVat(){
   if(!ui.vatM) ui.vatM = mPrev(T.slice(0,7));
   const m = ui.vatM, v = vatDoc(m), t = vatTotals(v), closed = isClosed(m), can = canWrite && db && !closed;
@@ -2445,6 +2488,7 @@ function viewBudget(){
   const gcell = (f, g) => { const x = f.groups.find(y => y.g === g); if(!x) return `<span class="note">–</span>`;
     return `${fmM(x.budget)}<div class="note">${x.actual ? fmM(x.actual) + " spent · " : ""}${usedChip(x.actual, x.budget)}${Math.abs(x.budget - x.eac) >= 1 ? ` · over ${fmM(x.eac - x.budget)}` : ""}</div>`; };
   return `${bseg}
+  ${dl ? `<div class="row" style="justify-content:flex-end"><button class="btn small" type="button" data-act="costxl">Download actual cost sheet (.xlsx)</button></div>` : ""}
   ${budgetKpis(T_("budget"), T_("spent"), T_("eac"), `${F.length} projects`)}
   <section class="card stack"><div class="spread"><h3>Cost progress</h3>${BLEGEND}</div>
     ${F.map(f => `<div class="stack" style="gap:4px"><div class="spread"><button class="linkbtn" data-bsub="${esc(f.name)}"><b>${esc(f.name)}</b> <span class="note">›</span></button>${vchip(f.var)}</div>${budgetBar(f)}<div class="note">${fmM(f.spent)} spent${f.asOf ? " to " + fdate(f.asOf) : ""}${f.committed?` · ${fmM(f.committed)} committed`:""} · ${fmM(f.toComplete)} to complete · budget ${fmM(f.budget)} · ${f.used.toFixed(0)}% spent</div></div>`).join("")}
@@ -3153,6 +3197,7 @@ document.addEventListener("click", e => {
     case "queries": queriesSheet(); return;
     case "importlist": importSheet(); return;
     case "docs": docsSheet(); return;
+    case "costxl": costSheetExport(); return;
     case "docscopy": copyText(docsText(pendingDocs()), $("#docsmsg")); return;
     case "gocm": closeSheetSilently(); ui.view = "reports"; ui.rep = "close"; ui.cm = t.dataset.m; ls.set("nx-view","reports"); render(); window.scrollTo(0,0); return;
     case "vatq": vatRaiseQueries(); return;
