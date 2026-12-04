@@ -1884,7 +1884,7 @@ function cfFromBank(m){
   let tr = 0;
   R.forEach(({tx, m: k}) => {
     const cr = N(tx.credit), dr = N(tx.debit), type = k && !k.warn ? k.type : (k && k.warn ? k.type : null);
-    if(type === "Transfer between Nexus accounts"){ tr += cr; return; }
+    if(type === "Transfer between Nexus accounts"){ tr += dr; return; }
     if(cr > 0){
       if(type === "Customer receipt"){ const r = IX.rc.find(x => Math.abs(x.amount - cr) < 1 && Math.abs(days(x.date, tx.date)) <= 12); const proj = r ? r.unit.split(" ").slice(0,-1).join(" ") : "Other";
         add(inn, "Customer receipts – " + proj, cr); cust.push({ l: r ? `${r.customer} · ${r.unit}${r.no ? " · receipt " + r.no : ""}` : tx.desc, a: cr, project: proj }); }
@@ -1964,8 +1964,18 @@ function packCosts(m, tb){
   h += `<p class="pk-note">Source: ${esc((per.projectCosts && per.projectCosts.source) || (ov && ov.source) || "Tally cost report")}. Remaining = budget line less spent to date; amounts in brackets are above budget.</p>`;
   return h;
 }
+/* cash paid out for the month = actual costs from the monthly expenses file (projects and admin overheads) */
+function cfWithCosts(m, cf){
+  const per = periodOf(m) || {}, ov = per.overheads, order = ["26B Nelson","29 St Lawrence","65 St Lawrence"];
+  const proj = (D.projects || []).map(p => ({ n:p.name, a:N(((p.costMonthly || []).find(x => x.m === m) || {}).a) })).filter(x => x.a).sort((a,b) => order.indexOf(a.n) - order.indexOf(b.n));
+  if(!proj.length && !(ov && N(ov.total))) return cf;
+  const outs = proj.map(x => ({ g:"Work in progress – " + x.n, a:r2(x.a) })).concat(ov && N(ov.total) ? [{ g:"Company overheads (admin)", a:r2(N(ov.total)) }] : []);
+  const base = cf || { inflows:[], customers:[], totalIn:0, customersTotal:0, period:mName(m) };
+  const TO = r2(outs.reduce((t,x) => t + x.a, 0)), src = (per.projectCosts && per.projectCosts.source) || (ov && ov.source) || "monthly expenses file";
+  return Object.assign({}, base, { outflows: outs, totalOut: TO, net: r2(N(base.totalIn) - TO), source: `cash received from ${cf ? "the bank statement lines" : "–"}; cash paid out = actual costs from ${src.replace(/ \(ADMIN sheet\)/, "")}` });
+}
 function packHTML(m){
-  const P = packData(m), t = P.vat ? vatTotals(P.vat) : null, cf = P.per.cashflow || cfFromBank(m);
+  const P = packData(m), t = P.vat ? vatTotals(P.vat) : null, cf = P.per.cashflow || cfWithCosts(m, cfFromBank(m));
   const tb = (head, rows, foot) => `<table class="pk"><thead><tr>${head.map((h,i) => `<th${i ? ' class="r"' : ""}>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c,i) => `<td${i ? ' class="r"' : ""}>${c}</td>`).join("")}</tr>`).join("")}</tbody>${foot ? `<tfoot><tr>${foot.map((c,i) => `<td${i ? ' class="r"' : ""}>${c}</td>`).join("")}</tr></tfoot>` : ""}</table>`;
   const bk = D.banks.slice().sort((a,b) => N(b.balance) - N(a.balance));
   const qs = (P.per.queries || []), openQ = qs.filter(q => !q.done);
