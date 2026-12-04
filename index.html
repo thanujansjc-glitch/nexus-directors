@@ -1902,7 +1902,7 @@ function cfFromBank(m){
 /* full cash flow breakdown for the directors' pack */
 function packCashFlow(m, cf, tb){
   const prev = (periodOf(mPrev(m)) || {}).cashflow || null, pm = MONL[+mPrev(m).slice(5)-1], cm = MONL[+m.slice(5)-1];
-  const pa = (list, g) => { if(!prev) return null; const x = (prev[list] || []).find(y => y.g === g); return x ? N(x.a) : 0; };
+  const pa = (list, g) => { if(!prev) return null; const x = (prev[list] || []).find(y => y.g === g); return x ? N(x.a) : null; };
   const pct = (a, tot) => tot ? (a / tot * 100).toFixed(1) + "%" : "–";
   const head = l => [l, cm, "% of total"].concat(prev ? [pm] : []);
   const row = (label, a, tot, pv) => [label, fm(a), pct(a, tot)].concat(prev ? [pv == null ? "–" : fm(pv)] : []);
@@ -1910,29 +1910,38 @@ function packCashFlow(m, cf, tb){
   const TI = N(cf.totalIn), TO = N(cf.totalOut);
   const grp = g => /^work in progress/i.test(g) ? "Project spending" : /^tax/i.test(g) ? "Tax payments" : /transfer/i.test(g) ? "Transfers to Nexus's own accounts" : /director/i.test(g) ? "Directors" : /loan|lease|bank charge|financ/i.test(g) ? "Finance costs" : "Running costs";
   const order = ["Project spending","Running costs","Finance costs","Tax payments","Directors","Transfers to Nexus's own accounts"];
-  const G = {}; outs.forEach(x => { (G[grp(x.g)] = G[grp(x.g)] || []).push(x); });
+  const G = {}; outs.slice().sort((a,b) => N(b.a) - N(a.a)).forEach(x => { (G[grp(x.g)] = G[grp(x.g)] || []).push(x); });
+  if(G["Project spending"]) G["Project spending"].sort((a,b) => { const o = ["26B","29","65"]; return o.findIndex(k => a.g.includes(k)) - o.findIndex(k => b.g.includes(k)); });
+  /* a heading only where it groups two or more lines; child labels drop the heading's words */
+  const short = g => g.replace(/^work in progress\s*[–-]\s*/i, "").replace(/^tax:\s*/i, "").replace(/^customer receipts\s*[–-]\s*/i, "");
   const outRows = [];
   order.filter(k => G[k]).forEach(k => {
-    const st = G[k].reduce((t,x) => t + N(x.a), 0), sp = prev ? G[k].reduce((t,x) => t + (pa("outflows", x.g) || 0), 0) : null;
+    const st = G[k].reduce((t,x) => t + N(x.a), 0), sp = prev && G[k].some(x => pa("outflows", x.g) != null) ? G[k].reduce((t,x) => t + (pa("outflows", x.g) || 0), 0) : null;
+    if(G[k].length === 1){ const x = G[k][0]; outRows.push(row(esc(/^(work in progress|tax:)/i.test(x.g) ? k + " – " + short(x.g) : x.g), N(x.a), TO, pa("outflows", x.g))); return; }
     outRows.push(row(`<b>${esc(k)}</b>`, st, TO, sp).map((c,i) => i ? `<b>${c}</b>` : c));
-    G[k].forEach(x => outRows.push(row("&nbsp;&nbsp;&nbsp;" + esc(x.g), N(x.a), TO, pa("outflows", x.g))));
+    G[k].forEach(x => outRows.push(row("&nbsp;&nbsp;&nbsp;" + esc(short(x.g)), N(x.a), TO, pa("outflows", x.g))));
   });
+  const inRows = [], ci = ins.filter(x => /^customer receipts/i.test(x.g));
+  if(ci.length > 1){ inRows.push(row("<b>Customer receipts</b>", ci.reduce((t,x) => t + N(x.a), 0), TI, prev ? ci.reduce((t,x) => t + (pa("inflows", x.g) || 0), 0) : null).map((c,i) => i ? `<b>${c}</b>` : c));
+    ci.forEach(x => inRows.push(row("&nbsp;&nbsp;&nbsp;" + esc(short(x.g)), N(x.a), TI, pa("inflows", x.g)))); }
+  else ci.forEach(x => inRows.push(row(esc(x.g), N(x.a), TI, pa("inflows", x.g))));
+  ins.filter(x => !/^customer receipts/i.test(x.g)).forEach(x => inRows.push(row(esc(x.g), N(x.a), TI, pa("inflows", x.g))));
   const tr = (G["Transfers to Nexus's own accounts"] || []).reduce((t,x) => t + N(x.a), 0);
   const cust = (cf.customers || []).slice().sort((a,b) => (a.project||"").localeCompare(b.project||"") || N(b.a) - N(a.a));
   const byProj = {}; cust.forEach(c => { (byProj[c.project || "Other"] = byProj[c.project || "Other"] || []).push(c); });
   const custRows = []; Object.keys(byProj).forEach(p => {
     const st = byProj[p].reduce((t,c) => t + N(c.a), 0);
     custRows.push([`<b>${esc(p)}</b>`, `<b>${fm(st)}</b>`, `<b>${byProj[p].length} receipt${byProj[p].length>1?"s":""}</b>`]);
-    byProj[p].forEach(c => custRows.push(["&nbsp;&nbsp;&nbsp;" + esc(c.l), fm(N(c.a)), ""]));
+    byProj[p].forEach(c => custRows.push(["&nbsp;&nbsp;&nbsp;" + esc(String(c.l).replace(" · " + p + " ", " · unit ")), fm(N(c.a)), ""]));
   });
   const big = outs.slice().sort((a,b) => N(b.a) - N(a.a))[0];
   return `<h2>2. Cash flow · ${esc(cf.period || mName(m))}</h2>
   ${tb(["Summary", cm].concat(prev ? [pm] : []), [["Cash received", fm(TI)].concat(prev ? [fm(N(prev.totalIn))] : []), ["Cash paid out", fm(TO)].concat(prev ? [fm(N(prev.totalOut))] : [])].concat(tr ? [["Of which moved to Nexus's own accounts", fm(tr)].concat(prev ? ["–"] : [])] : []), ["Net cash flow", fm(N(cf.net))].concat(prev ? [fm(N(prev.net))] : []))}
   ${tr ? `<p class="pk-note">Excluding the ${fm(tr)} moved into Nexus's own money market account, which is still Nexus's cash, the net cash flow is <b>${fm(N(cf.net) + tr)}</b>.</p>` : ""}
-  <h3>Cash received</h3>${tb(head("Source"), ins.map(x => row(esc(x.g), N(x.a), TI, pa("inflows", x.g))), ["Total cash received", fm(TI), "100%"].concat(prev ? [fm(N(prev.totalIn))] : []))}
+  <h3>Cash received</h3>${tb(head("Source"), inRows, ["Total cash received", fm(TI), "100%"].concat(prev ? [fm(N(prev.totalIn))] : []))}
   <h3>Cash paid out</h3>${tb(head("Payment"), outRows, ["Total cash paid out", fm(TO), "100%"].concat(prev ? [fm(N(prev.totalOut))] : []))}
   ${custRows.length ? `<h3>Customer receipts by customer</h3>${tb(["Customer / unit", "LKR", ""], custRows, ["Total customer receipts", fm(N(cf.customersTotal) || cust.reduce((t,c) => t + N(c.a), 0)), `${cust.length} receipts`])}` : ""}
-  <p class="pk-note">Customer receipts were ${pct(ins.filter(x => /customer/i.test(x.g)).reduce((t,x) => t + N(x.a), 0), TI)} of cash received${big ? `; the largest payment was ${esc(big.g)} at ${fm(N(big.a))} (${pct(N(big.a), TO)} of payments)` : ""}. Source: ${esc(cf.source || "monthly cash flow workbook")}.</p>`;
+  <p class="pk-note">Customer receipts were ${pct(ins.filter(x => /customer/i.test(x.g)).reduce((t,x) => t + N(x.a), 0), TI)} of cash received${big ? `; the largest payment was ${esc(/^work in progress/i.test(big.g) ? big.g.replace(/^work in progress\s*[–-]\s*/i, "") + " project costs" : big.g.replace(/^tax:\s*/i, ""))} at ${fm(N(big.a))} (${pct(N(big.a), TO)} of payments)` : ""}. Source: ${esc(cf.source || "monthly cash flow workbook")}.</p>`;
 }
 /* month's costs from the Tally cost report: by project and budget line, plus company overheads */
 function packCosts(m, tb){
@@ -1981,7 +1990,7 @@ function cfWithCosts(m, cf){
     const dr = N(tx.debit), type = k ? k.type : null;
     if(type === "Director / related party") addX("Directors' drawings and related parties", dr);
     else if(type === "Loan or lease") addX("Loan and lease repayments", dr);
-    else if(type === "Tax payment"){ const net = /25$/.test(String(Math.round(dr))) ? dr - 25 : dr; if(payeeTax.some(v => Math.abs(v - net) < 1)) return; addX("Tax paid to the Inland Revenue", dr); }
+    else if(type === "Tax payment") return; /* taken from the tax list below */
     else if(type === "Tax deducted at source") addX("Tax deducted from interest (WHT)", dr);
     else if(type === "Bank charges") bankCh += dr;
     else if(type === "Customer receipt") addX("Customer refunds", dr);
@@ -1989,10 +1998,17 @@ function cfWithCosts(m, cf){
     else if(!type || (k && k.warn)) skipped.push(dr);
   });
   if(bankCh - fileBank >= 1) addX("Bank charges", r2(bankCh - fileBank));
+  /* tax paid in the month, from the tax list (VAT, SSCL, income tax; APIT only when the expenses file does not already carry it) */
+  D.tax.filter(t => !t.example && t.status === "Paid" && String(t.doneDate || "").slice(0,7) === m && !/deducted on interest/i.test(t.item || "")).forEach(t => {
+    if(t.taxType === "APIT" && payeeTax.some(v => Math.abs(v - N(t.amount)) < 1)) return;
+    const per_ = (String(t.item).match(/–\s*(.+)$/) || [])[1] || t.period || "";
+    const lbl = t.taxType === "VAT" ? `VAT – ${per_}` : t.taxType === "SSCL" ? `SSCL – ${per_}` : t.taxType === "Income tax" ? String(t.item).replace(/^Income tax /, "Income tax ") : `${t.taxType} – ${per_}`;
+    addX("Tax: " + lbl, N(t.amount));
+  });
   Object.entries(extra).forEach(([g,a]) => outs.push({ g, a }));
   const base = cf || { inflows:[], customers:[], totalIn:0, customersTotal:0, period:mName(m) };
   const TO = r2(outs.reduce((t,x) => t + x.a, 0)), src = (per.projectCosts && per.projectCosts.source) || (ov && ov.source) || "monthly expenses file";
-  return Object.assign({}, base, { outflows: outs, totalOut: TO, net: r2(N(base.totalIn) - TO), source: `cash received from ${cf ? "the bank statement lines" : "–"}; cash paid out = actual costs from ${src.replace(/ \(ADMIN sheet\)/, "")}, plus directors' drawings, loans, tax, bank charges and other items from the bank statements that the expenses file does not cover${skipped.length ? `. ${skipped.length} bank payment${skipped.length>1?"s":""} of ${fm(sum(skipped, v => v))} not yet explained are left out, because some (such as supplier cheques) are already in the expenses file; tag them in Bank reconciliation if any are drawings or other costs` : ""}` });
+  return Object.assign({}, base, { outflows: outs, totalOut: TO, net: r2(N(base.totalIn) - TO), source: `cash received – bank statements; cash paid out – ${src.replace(/ \(ADMIN sheet\)/, "")} (projects and admin), tax paid per the tax register, and bank items not in the expenses file${skipped.length ? `. ${skipped.length} bank payment${skipped.length>1?"s":""} totalling ${fm(sum(skipped, v => v))} are awaiting explanation and are not included` : ""}` });
 }
 function packHTML(m){
   const P = packData(m), t = P.vat ? vatTotals(P.vat) : null, cf = P.per.cashflow || cfWithCosts(m, cfFromBank(m));
