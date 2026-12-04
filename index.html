@@ -2019,7 +2019,7 @@ function cfWithCosts(m, cf){
   /* Tally P&L for the month: add what the expenses file and bank lines do not already cover */
   const tp = tallyMonthPL(m), inAdd = [];
   if(tp){
-    const fin = r2(N(tp.finance) - fileBank - (extra["Bank charges"] || 0)); if(fin >= 1) outs.push({ g:"Financial expenses", a:fin });
+    const fin = r2(N(tp.finance) - (extra["Bank charges"] || 0)); if(fin >= 1) outs.push({ g:"Financial expenses", a:fin });
     if(N(tp.selling) >= 1) outs.push({ g:"Selling and distribution", a:r2(N(tp.selling)) });
     if(N(tp.interest) >= 1) inAdd.push({ g:"Interest income", a:r2(N(tp.interest)) });
     if(N(tp.otherIncome) >= 1) inAdd.push({ g:"Other income", a:r2(N(tp.otherIncome)) });
