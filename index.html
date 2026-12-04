@@ -1905,8 +1905,8 @@ function packCashFlow(m, cf, tb){
   const pa = (list, g) => { if(!prev) return null; const x = (prev[list] || []).find(y => y.g === g); return x ? N(x.a) : null; };
   const pct = (a, tot) => tot ? (a / tot * 100).toFixed(1) + "%" : "–";
   const head = l => [l, cm, "% of total"].concat(prev ? [pm] : []);
-  const row = (label, a, tot, pv) => [label, fm(a), pct(a, tot)].concat(prev ? [pv == null ? "–" : fm(pv)] : []);
-  const ins = (cf.inflows || []).filter(x => N(x.a)), outs = (cf.outflows || []).filter(x => N(x.a));
+  const row = (label, a, tot, pv) => [label, a ? fm(a) : "–", a ? pct(a, tot) : "–"].concat(prev ? [pv == null ? "–" : fm(pv)] : []);
+  const ins = (cf.inflows || []).filter(x => N(x.a)), outs = (cf.outflows || []).filter(x => N(x.a) || x.none);
   const TI = N(cf.totalIn), TO = N(cf.totalOut);
   const grp = g => /^work in progress/i.test(g) ? "Project spending" : /^tax/i.test(g) ? "Tax payments" : /transfer/i.test(g) ? "Transfers to Nexus's own accounts" : /director/i.test(g) ? "Directors" : /loan|lease|bank charge|financ/i.test(g) ? "Finance costs" : "Running costs";
   const order = ["Project spending","Running costs","Finance costs","Tax payments","Directors","Transfers to Nexus's own accounts"];
@@ -2007,6 +2007,7 @@ function cfWithCosts(m, cf){
     addX("Tax: " + lbl, N(t.amount));
   });
   Object.entries(extra).forEach(([g,a]) => outs.push({ g, a }));
+  if(!extra["Directors' drawings and related parties"]) outs.push({ g:"Directors' drawings and related parties", a:0, none:true });
   const base = cf || { inflows:[], customers:[], totalIn:0, customersTotal:0, period:mName(m) };
   const TO = r2(outs.reduce((t,x) => t + x.a, 0)), src = (per.projectCosts && per.projectCosts.source) || (ov && ov.source) || "monthly expenses file";
   return Object.assign({}, base, { outflows: outs, totalOut: TO, net: r2(N(base.totalIn) - TO), source: `cash received – bank statements; cash paid out – ${src.replace(/ \(ADMIN sheet\)/, "")} (projects and admin), tax paid per the tax register, and bank items not in the expenses file${skipped.length ? `. ${skipped.length} bank payment${skipped.length>1?"s":""} totalling ${fm(sum(skipped, v => v))} are awaiting explanation and are not included` : ""}` });
