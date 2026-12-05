@@ -2064,7 +2064,7 @@ function tallyMonthPL(m){
   if(t.month) return t.month;
   const y1 = t.ytdPL, y0 = ((periodOf(mPrev(m)) || {}).tally || {}).ytdPL;
   if(!y1) return null; if(m.slice(5) === "04") return y1; if(!y0) return null;
-  const o = {}; ["finance","selling","interest","otherIncome","admin","tax","direct"].forEach(k => o[k] = r2(N(y1[k]) - N(y0[k]))); return o;
+  const o = {}; ["finance","selling","interest","otherIncome","otherExpenses","drawings","admin","tax","direct"].forEach(k => o[k] = r2(N(y1[k]) - N(y0[k]))); return o;
 }
 function cfWithCosts(m, cf){
   const per = periodOf(m) || {}, ov = per.overheads, order = ["26B Nelson","29 St Lawrence","65 St Lawrence"];
@@ -2098,20 +2098,22 @@ function cfWithCosts(m, cf){
     addX("Tax: " + lbl, N(t.amount));
   });
   Object.entries(extra).forEach(([g,a]) => outs.push({ g, a }));
-  if(!extra["Directors' drawings and related parties"]) outs.push({ g:"Directors' drawings and related parties", a:0, none:true });
   /* Tally P&L for the month: add what the expenses file and bank lines do not already cover */
   const tp = tallyMonthPL(m), inAdd = [];
   if(tp){
     const fin = r2(N(tp.finance) - (extra["Bank charges"] || 0)); if(fin >= 1) outs.push({ g:"Financial expenses", a:fin });
     if(N(tp.selling) >= 1) outs.push({ g:"Selling and distribution", a:r2(N(tp.selling)) });
+    if(N(tp.otherExpenses) >= 1) outs.push({ g:"Other expenses", a:r2(N(tp.otherExpenses)) });
+    if(N(tp.drawings) >= 1 && !extra["Directors' drawings and related parties"]) outs.push({ g:"Directors' drawings and related parties", a:r2(N(tp.drawings)) });
     if(N(tp.interest) >= 1) inAdd.push({ g:"Interest income", a:r2(N(tp.interest)) });
     if(N(tp.otherIncome) >= 1) inAdd.push({ g:"Other income", a:r2(N(tp.otherIncome)) });
   }
+  if(!outs.some(x => /^directors' drawings/i.test(x.g))) outs.push({ g:"Directors' drawings and related parties", a:0, none:true });
   let base = cf || { inflows:[], customers:[], totalIn:0, customersTotal:0, period:mName(m) };
   if(inAdd.length){ const ins = (base.inflows || []).filter(x => !(inAdd.some(y => y.g === "Interest income") && /^interest/i.test(x.g))).concat(inAdd);
     base = Object.assign({}, base, { inflows: ins, totalIn: r2(ins.reduce((t,x) => t + N(x.a), 0)) }); }
   const TO = r2(outs.reduce((t,x) => t + x.a, 0)), src = (per.projectCosts && per.projectCosts.source) || (ov && ov.source) || "monthly expenses file";
-  return Object.assign({}, base, { outflows: outs, totalOut: TO, net: r2(N(base.totalIn) - TO), source: `cash received – bank statements; cash paid out – ${src.replace(/ \(ADMIN sheet\)/, "")} (projects and admin), tax paid per the tax register${tp ? ", financial and selling expenses from the Tally P&L" : ""}, and bank items not in the expenses file${skipped.length ? `. ${skipped.length} bank payment${skipped.length>1?"s":""} totalling ${fm(sum(skipped, v => v))} are awaiting explanation and are not included` : ""}` });
+  return Object.assign({}, base, { outflows: outs, totalOut: TO, net: r2(N(base.totalIn) - TO), source: `cash received – bank statements; cash paid out – ${src.replace(/ \(ADMIN sheet\)/, "")} (projects and admin), tax paid per the tax register${tp ? ", finance, selling, other income and expenses and directors' drawings from the Tally reports" : ""}, and bank items not in the expenses file${skipped.length ? `. ${skipped.length} bank payment${skipped.length>1?"s":""} totalling ${fm(sum(skipped, v => v))} are awaiting explanation and are not included` : ""}` });
 }
 function packHTML(m){
   const P = packData(m), t = P.vat ? vatTotals(P.vat) : null, cf = P.per.cashflow || cfWithCosts(m, cfFromBank(m));
