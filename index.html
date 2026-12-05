@@ -1627,6 +1627,124 @@ function addDownloadButtons(){
     host.parentElement.insertBefore(b, host);
   });
 }
+/* ---------- monthly pack as a report: PDF and Excel laid out like the pack on screen ---------- */
+function packModel(pk){
+  const blocks = [], cs = el => getComputedStyle(el);
+  const rgb = c => { const m = String(c).match(/\d+(\.\d+)?/g); return m ? m.slice(0,3).map(v => (Number(v) / 255).toFixed(3)).join(" ") : "0.11 0.13 0.15"; };
+  const cellOf = td => { const cl = td.cloneNode(true); cl.querySelectorAll(".pk-led").forEach(n => n.remove()); const main = cellTxt(cl);
+    const bs = [...td.querySelectorAll("b,strong")].filter(b => !b.closest(".pk-led")), st = cs(td);
+    const bold = Number(st.fontWeight) >= 600 || (bs.length && bs.map(cellTxt).join(" ").length >= main.length - 1);
+    return { t: main, led: [...td.querySelectorAll(".pk-led")].map(cellTxt).filter(Boolean), right: st.textAlign === "right" || td.classList.contains("r"),
+      bold, span: td.colSpan || 1, color: rgb(st.color), indent: parseFloat(st.paddingLeft) > 12 }; };
+  const walk = el => {
+    for(const n of el.children){
+      if(n.matches(".dlt,.dlbar,.noprint,style,script")) continue;
+      if(n.matches(".pk-cover")){ blocks.push({ k:"cover", org: cellTxt(n.querySelector(".pk-org") || n), title: cellTxt(n.querySelector("h1") || n), sub: cellTxt(n.querySelector(".pk-sub") || n) }); continue; }
+      if(n.matches(".pk-kpis")){ blocks.push({ k:"kpis", items:[...n.children].map(d => [cellTxt(d.querySelector("span") || d), cellTxt(d.querySelector("b") || d)]) }); continue; }
+      if(/^H[1-4]$/.test(n.tagName)){ blocks.push({ k: n.tagName === "H2" || n.tagName === "H1" ? "h2" : "h3", t: cellTxt(n) }); continue; }
+      if(n.tagName === "TABLE"){ const hr = n.tHead && n.tHead.rows[0];
+        blocks.push({ k:"table", head: hr ? [...hr.cells].map(cellOf) : null, rows: [...n.tBodies].flatMap(b => [...b.rows]).map(tr => [...tr.cells].map(cellOf)), foot: n.tFoot ? [...n.tFoot.rows].map(tr => [...tr.cells].map(cellOf)) : [] }); continue; }
+      if(n.tagName === "OL" || n.tagName === "UL"){ blocks.push({ k:"list", items:[...n.children].map(cellTxt) }); continue; }
+      if(n.querySelector("table,h2,h3,.pk-kpis,ol,ul")){ walk(n); continue; }
+      const t = cellTxt(n); if(t) blocks.push({ k: n.matches(".pk-foot") ? "foot" : "p", t, grey: n.matches(".pk-note,.pk-foot,.pk-sub") });
+    }
+  };
+  walk(pk); return blocks;
+}
+function packPDF(blocks, title){
+  const W = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
+  const WB = [278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584];
+  const MAP = { "–":150, "—":151, "·":183, "’":146, "‘":145, "“":147, "”":148, "…":133, "•":149, "−":45, " ":32, "→":187 };
+  const code = ch => MAP[ch] != null ? MAP[ch] : (ch.charCodeAt(0) < 256 ? ch.charCodeAt(0) : 63);
+  const tw = (t, sz, b) => { let w = 0; for(const ch of String(t)){ const c = code(ch); w += c >= 32 && c <= 126 ? (b ? WB : W)[c - 32] : 556; } return w * sz / 1000; };
+  const enc = t => { let o = ""; for(const ch of String(t)){ const c = code(ch); o += c === 40 || c === 41 || c === 92 ? "\\" + String.fromCharCode(c) : String.fromCharCode(c); } return o; };
+  const wrap = (t, w, sz, b) => { const out = []; String(t).split(/\s+/).filter(Boolean).forEach(word => { const L = out.length ? out[out.length - 1] : null;
+      if(L != null && tw(L + " " + word, sz, b) <= w) out[out.length - 1] = L + " " + word; else { let x = word; while(tw(x, sz, b) > w && x.length > 1){ let k = x.length; while(k > 1 && tw(x.slice(0, k), sz, b) > w) k--; out.push(x.slice(0, k)); x = x.slice(k); } out.push(x); } });
+    return out.length ? out : [""]; };
+  const PW = 595, PH = 842, M = 42, CW = PW - 2 * M, BOT = M + 26, INK = "0.11 0.13 0.15", GREY = "0.35 0.39 0.43", RULE = "0.90 0.91 0.93", GREEN = "0.18 0.55 0.28";
+  const pages = []; let ops = [], y = 0, first = true, curHead = "";
+  const txt = (x, yy, t, sz, b, rgb) => ops.push(`BT ${rgb || INK} rg /${b ? "F2" : "F1"} ${sz} Tf ${x.toFixed(2)} ${yy.toFixed(2)} Td (${enc(t)}) Tj ET`);
+  const fill = (x, yy, w, h, rgb) => ops.push(`${rgb} rg ${x.toFixed(2)} ${yy.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re f`);
+  const hl = (x1, x2, yy, rgb, wd) => ops.push(`${rgb} RG ${wd} w ${x1.toFixed(2)} ${yy.toFixed(2)} m ${x2.toFixed(2)} ${yy.toFixed(2)} l S`);
+  const rbox = (x, yy, w, h, r, rgb) => { const k = r * 0.5523; ops.push(`${rgb} RG 0.6 w ${x + r} ${yy} m ${x + w - r} ${yy} l ${x + w - r + k} ${yy} ${x + w} ${yy + r - k} ${x + w} ${yy + r} c ${x + w} ${yy + h - r} l ${x + w} ${yy + h - r + k} ${x + w - r + k} ${yy + h} ${x + w - r} ${yy + h} c ${x + r} ${yy + h} l ${x + r - k} ${yy + h} ${x} ${yy + h - r + k} ${x} ${yy + h - r} c ${x} ${yy + r} l ${x} ${yy + r - k} ${x + r - k} ${yy} ${x + r} ${yy} c S`.replace(/(\d+\.\d{3,})/g, v => Number(v).toFixed(2))); };
+  const newPage = () => { if(!first) pages.push(ops); first = false; ops = []; y = PH - M;
+    if(pages.length){ txt(M, y - 8, title, 8, true, GREY); hl(M, PW - M, y - 13, RULE, 0.6); y -= 26; } };
+  const need = h => { if(y - h < BOT) newPage(); };
+  newPage();
+  const tableBlock = b => {
+    const ncol = Math.max(...[b.head || []].concat(b.rows, b.foot).map(r => r.reduce((a, c) => a + c.span, 0)));
+    const sz = ncol > 6 ? 7.2 : 8.2, hs = 6.6, pad = 5;
+    const right = Array.from({ length: ncol }, (_, i) => i > 0 && b.rows.concat(b.foot).some(r => { let k = 0; for(const c of r){ if(k === i && c.span === 1) return c.right; k += c.span; } return false; }));
+    const nat = Array(ncol).fill(0); [b.head || []].concat(b.rows, b.foot).forEach((r, ri) => { let k = 0; r.forEach(c => { if(c.span === 1){ const hd = ri === 0 && b.head; const w = hd ? Math.max(...String(c.t).toUpperCase().split(" ").map(x => tw(x, hs, true))) : Math.max(tw(c.t, sz, c.bold), ...c.led.map(l => tw(l, sz - 1.2, false))); nat[k] = Math.max(nat[k], w + 2 * pad); } k += c.span; }); });
+    let w = nat.map((v, i) => right[i] ? Math.min(v, 120) : v);
+    const numW = w.reduce((a, v, i) => a + (right[i] ? v : 0), 0), txtIdx = w.map((_, i) => i).filter(i => !right[i]);
+    const left = CW - numW, txtNat = txtIdx.reduce((a, i) => a + w[i], 0);
+    if(txtIdx.length){ if(txtNat <= left){ const extra = left - txtNat; txtIdx.forEach((i, j) => w[i] += j === 0 ? extra * 0.7 + (txtIdx.length === 1 ? extra * 0.3 : 0) : extra * 0.3 / (txtIdx.length - 1)); }
+      else { const caps = txtIdx.map(i => w[i]); let lo = 30, hi = Math.max(...caps); for(let t = 0; t < 30; t++){ const mid = (lo + hi) / 2; if(txtIdx.reduce((a, i) => a + Math.min(w[i], mid), 0) > left) hi = mid; else lo = mid; } txtIdx.forEach(i => w[i] = Math.min(w[i], lo)); const sum = txtIdx.reduce((a, i) => a + w[i], 0); if(sum < left) w[txtIdx[0]] += left - sum; } }
+    else { const s = w.reduce((a, v) => a + v, 0); w = w.map(v => v * CW / s); }
+    const tot = w.reduce((a, v) => a + v, 0); if(tot > CW) w = w.map(v => v * CW / tot);
+    const xs = []; w.reduce((x, v, i) => (xs[i] = x, x + v), M);
+    const lay = r => { let k = 0; return r.map(c => { const cw = w.slice(k, k + c.span).reduce((a, v) => a + v, 0), x = xs[k]; k += c.span; const ind = c.indent ? 8 : 0;
+      const lines = c.right ? [c.t] : wrap(c.t, cw - 2 * pad - ind, sz, c.bold), led = c.led.flatMap(l => wrap(l, cw - 2 * pad - ind, sz - 1.3, false));
+      return { c, x, cw, ind, lines, led, h: lines.length * sz * 1.25 + led.length * (sz - 1.3) * 1.25 }; }); };
+    const hlay = b.head ? (() => { let k = 0; return b.head.map(c => { const cw = w.slice(k, k + c.span).reduce((a, v) => a + v, 0), x = xs[k], ri = right[k]; k += c.span; return { x, cw, r: ri, lines: wrap(String(c.t).toUpperCase(), cw - 2 * pad, hs, true) }; }); })() : null;
+    const hH = hlay ? Math.max(...hlay.map(h => h.lines.length)) * hs * 1.25 + 8 : 0;
+    const drawHead = () => { if(!hlay) return; hlay.forEach(h => h.lines.forEach((l, j) => txt(h.r ? h.x + h.cw - pad - tw(l, hs, true) : h.x + pad, y - 4 - hs - j * hs * 1.25 - (hH - 8 - h.lines.length * hs * 1.25), l, hs, true, GREY))); y -= hH; hl(M, M + CW, y, INK, 0.8); };
+    const drawRow = (L, foot) => { const h = Math.max(...L.map(x => x.h)) + 2 * 3.6;
+      if(y - h < BOT){ newPage(); if(curHead){ txt(M, y - 9, curHead + " (continued)", 9.2, true); y -= 14; } drawHead(); }
+      if(foot) hl(M, M + CW, y, INK, 1.1);
+      L.forEach(x => { let yy = y - 3.6 - sz; x.lines.forEach(l => { const bb = x.c.bold || foot; txt(x.c.right ? x.x + x.cw - pad - tw(l, sz, bb) : x.x + pad + x.ind, yy, l, sz, bb, x.c.color); yy -= sz * 1.25; });
+        x.led.forEach(l => { txt(x.x + pad + x.ind, yy + 0.6, l, sz - 1.3, false, GREY); yy -= (sz - 1.3) * 1.25; }); });
+      y -= h; if(!foot) hl(M, M + CW, y, RULE, 0.5); };
+    const rows = b.rows.map(r => lay(r)), feet = b.foot.map(r => lay(r));
+    const firstH = rows.length ? Math.max(...rows[0].map(x => x.h)) + 7.2 : 0;
+    need(hH + firstH * Math.min(2, rows.length) + 2); drawHead();
+    rows.forEach(L => drawRow(L, false)); feet.forEach(L => drawRow(L, true)); y -= 8;
+  };
+  blocks.forEach((b, bi) => {
+    if(b.k === "cover"){ fill(M, y - 34, 34, 34, GREEN); txt(M + 17 - tw("N", 18, true) / 2, y - 23.5, "N", 18, true, "1 1 1");
+      txt(M + 46, y - 9, b.org, 8.5, true, GREEN); txt(M + 46, y - 25, b.title, 16, true); txt(M + 46, y - 38, b.sub, 8, false, GREY); y -= 48; hl(M, M + CW, y, GREEN, 2.2); y -= 12; }
+    else if(b.k === "kpis"){ const n = b.items.length, gap = 8, bw = (CW - gap * (n - 1)) / n, bh = 40; need(bh + 6);
+      b.items.forEach(([l, v], i) => { const x = M + i * (bw + gap); rbox(x, y - bh, bw, bh, 5, "0.84 0.86 0.88"); txt(x + 8, y - 13, l.toUpperCase(), 6.4, false, GREY); txt(x + 8, y - 30, v, 12, true); }); y -= bh + 8; }
+    else if(b.k === "h2"){ curHead = b.t; need(60); y -= 12; txt(M, y - 11, b.t, 11.5, true); y -= 16; hl(M, M + CW, y, INK, 1.6); y -= 6; }
+    else if(b.k === "h3"){ curHead = b.t; need(46); y -= 4; txt(M, y - 9, b.t, 9.2, true); y -= 14; }
+    else if(b.k === "table") tableBlock(b);
+    else if(b.k === "list"){ b.items.forEach((t, i) => { const L = wrap(t, CW - 16, 8.2, false); need(L.length * 10.5 + 3); txt(M + 2, y - 9, (i + 1) + ".", 8.2, false); L.forEach((l, j) => txt(M + 16, y - 9 - j * 10.5, l, 8.2, false)); y -= L.length * 10.5 + 3; }); y -= 4; }
+    else { const sz = b.k === "foot" ? 7.2 : 8.2, L = wrap(b.t, CW, sz, false); need(L.length * sz * 1.3 + 4); if(b.k === "foot"){ y -= 8; hl(M, M + CW, y, "0.84 0.86 0.88", 0.6); y -= 4; }
+      L.forEach((l, j) => txt(M, y - sz - j * sz * 1.3, l, sz, false, b.grey ? GREY : INK)); y -= L.length * sz * 1.3 + 5; }
+  });
+  pages.push(ops);
+  const objs = [], add = o => { objs.push(o); return objs.length; };
+  const cat = add(""), pgs = add(""), f1 = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"), f2 = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+  const kids = pages.map((o, i) => { const ft = `Nexus Property Developers (Pvt) Ltd · ${title}`, pg = `Page ${i + 1} of ${pages.length}`;
+    const st = o.concat([`${RULE} RG 0.6 w ${M} ${M + 12} m ${PW - M} ${M + 12} l S`, `BT ${GREY} rg /F1 7 Tf ${M} ${M} Td (${enc(ft)}) Tj ET`, `BT ${GREY} rg /F1 7 Tf ${(PW - M - tw(pg, 7)).toFixed(2)} ${M} Td (${enc(pg)}) Tj ET`]).join("\n");
+    const c = add(`<< /Length ${st.length} >>\nstream\n${st}\nendstream`);
+    return add(`<< /Type /Page /Parent ${pgs} 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${c} 0 R >>`); });
+  objs[cat - 1] = `<< /Type /Catalog /Pages ${pgs} 0 R >>`; objs[pgs - 1] = `<< /Type /Pages /Kids [${kids.map(k => k + " 0 R").join(" ")}] /Count ${kids.length} >>`;
+  let out = "%PDF-1.4\n%âãÏÓ\n"; const off = [];
+  objs.forEach((o, i) => { off.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xr = out.length; out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + off.map(v => String(v).padStart(10, "0") + " 00000 n \n").join("") + `trailer\n<< /Size ${objs.length + 1} /Root ${cat} 0 R /Info << /Title (${enc(title)}) /Author (Nexus Property Developers \\(Pvt\\) Ltd) >> >>\nstartxref\n${xr}\n%%EOF`;
+  const u = new Uint8Array(out.length); for(let i = 0; i < out.length; i++) u[i] = out.charCodeAt(i) & 255; return u;
+}
+function packXLSX(blocks, title){
+  const NC = 7, rows = [], merges = [], heights = {}, L = XW.col;
+  const put = r => { rows.push(r); return rows.length; };
+  const merge = (r, a, b) => merges.push(`${L(a)}${r}:${L(b)}${r}`);
+  blocks.forEach(b => {
+    if(b.k === "cover"){ put([{ v:b.org, s:2 }]); const r = put([{ v:b.title, s:1 }]); heights[r] = 20; merge(r, 0, NC - 1); put([{ v:b.sub, s:2 }]); put([]); }
+    else if(b.k === "kpis"){ const r1 = put(b.items.flatMap(([l]) => [{ v:l.toUpperCase(), s:3 }, null]).slice(0, 2 * b.items.length)); const r2 = put(b.items.flatMap(([, v]) => { const n = numOf(v); return [n != null ? { v:n, s:10 } : { v, s:9 }, null]; }));
+      b.items.forEach((_, i) => { merge(r1, 2 * i, 2 * i + 1); merge(r2, 2 * i, 2 * i + 1); }); put([]); }
+    else if(b.k === "h2"){ put([]); const r = put([{ v:b.t, s:1 }]); heights[r] = 18; }
+    else if(b.k === "h3"){ put([{ v:b.t, s:1 }]); }
+    else if(b.k === "table"){
+      const row = (cells, foot, head) => { const o = []; cells.forEach(c => { const n = head ? null : numOf(c.t), txt_ = (c.indent ? "   " : "") + c.t + (c.led.length ? "  (" + c.led.join("; ") + ")" : "");
+          o.push(head ? { v:c.t, s: o.length && c.right !== false && cells.indexOf(c) > 0 ? 4 : 3 } : n != null ? { v:n, s: foot || c.bold ? 10 : 6 } : { v: txt_, s: foot || c.bold ? 9 : 5 }); for(let k = 1; k < c.span; k++) o.push(null); }); return o; };
+      if(b.head) put(row(b.head, false, true)); b.rows.forEach(r => put(row(r, false))); b.foot.forEach(r => put(row(r, true))); put([]); }
+    else if(b.k === "list"){ b.items.forEach((t, i) => { const r = put([{ v:`${i + 1}. ${t}`, s:5 }]); merge(r, 0, NC - 1); }); put([]); }
+    else { const r = put([{ v:b.t, s:2 }]); merge(r, 0, NC - 1); }
+  });
+  return XW.write([{ name:"Monthly pack", cols:[46,18,18,18,18,18,18], rows, merges, heights, printTitles:null }]);
+}
 /* ---------- styled .xlsx writer (no library): store-only zip + SpreadsheetML ---------- */
 const XW = (() => {
   const enc = new TextEncoder(), esc_ = v => String(v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
@@ -3506,13 +3624,8 @@ document.addEventListener("click", e => {
     case "packm": ui.packM = t.dataset.m; render(); return;
     case "packprint": try{ window.print(); }catch(e){ toast("Printing isn't available here. Use Download instead."); } return;
     case "packdl": packDownload(); return;
-    case "packx": { const pk = document.querySelector("#view .pack"); if(!pk) return; const secs = [];
-      const kp = [...pk.querySelectorAll(".pk-kpis > div")].map(d => [cellTxt(d.querySelector("span") || d), cellTxt(d.querySelector("b") || d)]);
-      if(kp.length) secs.push({ title:"Headlines", head:["Measure","LKR"], rows:kp });
-      pk.querySelectorAll("table").forEach(t => secs.push(tableData(t)));
-      const qs = [...pk.querySelectorAll(".pk-q li")].map((li, i) => [String(i + 1), cellTxt(li)]);
-      if(qs.length) secs.push({ title:"Open queries", head:["No.","Query"], rows:qs });
-      dlTables(t.dataset.k, secs, `Nexus monthly pack - ${mName(ui.packM)}`); return; }
+    case "packx": { const pk = document.querySelector("#view .pack"); if(!pk || !dl) return; const bl = packModel(pk), nm = `Nexus monthly pack - ${mName(ui.packM)}`;
+      (async () => { try{ await dl.save({ filename: nm + (t.dataset.k === "pdf" ? ".pdf" : ".xlsx"), data: t.dataset.k === "pdf" ? packPDF(bl, `Monthly management pack \u00b7 ${mName(ui.packM)}`) : packXLSX(bl, nm) }); }catch(e){ if(!(e && e.code === "declined")){ console.error(e); toast("Couldn't prepare the file."); } } })(); return; }
     case "layout": setLayoutMode(layoutNow() === "wide" ? "mobile" : "wide"); render(); return;
     case "display": displaySheet(); return;
     case "settheme": ls.set("nx-theme", d.v); applyTheme(); displaySheet(); return;
