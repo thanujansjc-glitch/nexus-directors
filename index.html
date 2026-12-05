@@ -1590,7 +1590,7 @@ function viewDataSecs(){
 async function dlTables(kind, secs, name){
   if(!dl){ toast("Downloads aren't available here"); return; }
   secs = secs.filter(s => s.head.length || s.rows.length); if(!secs.length){ toast("Nothing to download on this screen"); return; }
-  const fn = `${name} ${fdate(T)}`.replace(/[\\/:*?"<>|]/g, "-");
+  const fn = `${name} ${fdate(T)}`.replace(/[\\/:*?"<>|\u2013\u2014]/g, "-").replace(/\s*\u00b7\s*/g, " - ");
   try{
     if(kind === "xlsx") await dl.save({ filename: fn + ".xlsx", data: XW.write(secs.map(sheetFromSec)) });
     else await dl.save({ filename: fn + ".pdf", data: PDFW.write(name, `Nexus Property Developers (Pvt) Ltd · prepared ${fdate(T)} · amounts in LKR`, secs) });
@@ -2308,7 +2308,7 @@ function repPack(){
   if(!ui.packM) ui.packM = mPrev(T.slice(0,7));
   const m = ui.packM;
   return `<div class="spread noprint" style="align-items:center"><button class="btn small" data-act="packm" data-m="${mPrev(m)}" aria-label="Previous month">‹</button><h3 style="margin:0">Monthly pack · ${mName(m)}</h3><button class="btn small" data-act="packm" data-m="${mNext(m)}" aria-label="Next month">›</button></div>
-    <div class="row noprint"><button class="btn primary" data-act="packprint">Print / save as PDF</button>${dl ? `<button class="btn" data-act="packdl">Download</button>` : ""}<span class="note">Print gives a clean A4 report; Download saves it as a page you can email or print later.</span></div>
+    <div class="row noprint">${dl ? `<button class="btn primary" data-act="packx" data-k="pdf">Download PDF</button><button class="btn primary" data-act="packx" data-k="xlsx">Download Excel</button>` : ""}<button class="btn" data-act="packprint">Print</button>${dl ? `<button class="btn" data-act="packdl">Download as web page</button>` : ""}<span class="note">PDF and Excel give the whole pack in one file: headlines, every section and the open queries.</span></div>
     <style>${PACK_CSS}</style>${packHTML(m)}`;
 }
 const BODY_OPEN = "<" + "body>", BODY_CLOSE = "</" + "body>";
@@ -3506,6 +3506,13 @@ document.addEventListener("click", e => {
     case "packm": ui.packM = t.dataset.m; render(); return;
     case "packprint": try{ window.print(); }catch(e){ toast("Printing isn't available here. Use Download instead."); } return;
     case "packdl": packDownload(); return;
+    case "packx": { const pk = document.querySelector("#view .pack"); if(!pk) return; const secs = [];
+      const kp = [...pk.querySelectorAll(".pk-kpis > div")].map(d => [cellTxt(d.querySelector("span") || d), cellTxt(d.querySelector("b") || d)]);
+      if(kp.length) secs.push({ title:"Headlines", head:["Measure","LKR"], rows:kp });
+      pk.querySelectorAll("table").forEach(t => secs.push(tableData(t)));
+      const qs = [...pk.querySelectorAll(".pk-q li")].map((li, i) => [String(i + 1), cellTxt(li)]);
+      if(qs.length) secs.push({ title:"Open queries", head:["No.","Query"], rows:qs });
+      dlTables(t.dataset.k, secs, `Nexus monthly pack - ${mName(ui.packM)}`); return; }
     case "layout": setLayoutMode(layoutNow() === "wide" ? "mobile" : "wide"); render(); return;
     case "display": displaySheet(); return;
     case "settheme": ls.set("nx-theme", d.v); applyTheme(); displaySheet(); return;
