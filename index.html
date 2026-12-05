@@ -3650,6 +3650,11 @@ render();
   if(!db){ setSync("offline","Sign in to load data"); render(); return; }
   try{ userNS = await window.claude.use("user"); if(userNS){ uid = await userNS.id(); const c = await userNS.can("data.write"); if(c === false) canWrite = false; } }catch(e){}
   try{ dl = await window.claude.use("downloads"); }catch(e){ dl = null; }
+  if(!dl && /(^|\.)github\.io$/.test(location.hostname)) dl = { save: async ({ filename, data }) => {
+    const ext = String(filename).split(".").pop().toLowerCase();
+    const type = { xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", pdf:"application/pdf", html:"text/html", csv:"text/csv" }[ext] || "application/octet-stream";
+    const u = URL.createObjectURL(new Blob([data], { type })), a = document.createElement("a");
+    a.href = u; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); } };
   try{ isOwnerView = userNS ? await userNS.isOwner() : false; if(isOwnerView) mcpNS = await window.claude.use("mcp"); }catch(e){ mcpNS = null; }
   if(canWrite){ try{ assetsNS = await window.claude.use("assets"); }catch(e){ assetsNS = null; } }
   try{ canAdmin = userNS ? !!(await userNS.canEdit()) : false; }catch(e){ canAdmin = false; }
