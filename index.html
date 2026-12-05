@@ -2066,6 +2066,28 @@ function tallyMonthPL(m){
   if(!y1) return null; if(m.slice(5) === "04") return y1; if(!y0) return null;
   const o = {}; ["finance","selling","interest","otherIncome","otherExpenses","drawings","admin","tax","direct"].forEach(k => o[k] = r2(N(y1[k]) - N(y0[k]))); return o;
 }
+/* customer receipts for the month come from the customer files (the record of receipts), not the bank lines */
+function cfWithReceipts(m, cf){
+  const byNo = {};
+  (D.recv || []).filter(x => !x.example).forEach(r => (r.receipts || []).forEach(x => {
+    if(!x || !x.date || String(x.date).slice(0,7) !== m) return;
+    const k = (r.project || "") + "|" + (x.no || (x.date + "|" + (r.customer || "") + "|" + r.unit));
+    const o = byNo[k] = byNo[k] || { project: r.project || "Other", customer: r.customer || "", unit: r.unit || "", no: x.no || "", date: x.date, a: 0 };
+    o.a = r2(o.a + N(x.amount));
+  }));
+  const rc = Object.values(byNo);
+  if(!rc.length && !cf) return cf;
+  const base = cf || { inflows:[], outflows:[], customers:[], totalIn:0, totalOut:0, period:mName(m) };
+  const unexplained = sum((base.inflows || []).filter(x => /^other receipts \(not yet explained\)/i.test(x.g)), x => N(x.a));
+  const keep = (base.inflows || []).filter(x => !/^customer receipts/i.test(x.g) && !/^other receipts \(not yet explained\)/i.test(x.g));
+  const byP = {}; rc.forEach(x => { byP[x.project] = r2((byP[x.project] || 0) + x.a); });
+  const order = ["26B Nelson","29 St Lawrence","65 St Lawrence"];
+  const ins = Object.entries(byP).sort((a,b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([p,a]) => ({ g:"Customer receipts – " + p, a })).concat(keep);
+  const TI = r2(ins.reduce((t,x) => t + N(x.a), 0)), TO = N(base.totalOut);
+  const cust = rc.sort((a,b) => b.a - a.a).map(x => ({ l: `${x.customer} · ${x.project} ${x.unit}${x.no ? " · receipt " + x.no : ""}`, a: x.a, project: x.project }));
+  return Object.assign({}, base, { inflows: ins, customers: cust, customersTotal: r2(sum(rc, x => x.a)), totalIn: TI, net: r2(TI - TO), recvSource: true,
+    source: String(base.source || "").replace(/^cash received – bank statements/, "cash received – customer receipts from the customer files, interest from the bank statements") + (unexplained >= 1 ? `. Bank credits of ${fm(unexplained)} not matched to a customer receipt are not included` : "") });
+}
 function cfWithCosts(m, cf){
   const per = periodOf(m) || {}, ov = per.overheads, order = ["26B Nelson","29 St Lawrence","65 St Lawrence"];
   const proj = (D.projects || []).map(p => ({ n:p.name, a:N(((p.costMonthly || []).find(x => x.m === m) || {}).a) })).filter(x => x.a).sort((a,b) => order.indexOf(a.n) - order.indexOf(b.n));
@@ -2116,7 +2138,7 @@ function cfWithCosts(m, cf){
   return Object.assign({}, base, { outflows: outs, totalOut: TO, net: r2(N(base.totalIn) - TO), source: `cash received – bank statements; cash paid out – ${src.replace(/ \(ADMIN sheet\)/, "")} (projects and admin), tax paid per the tax register${tp ? ", finance, selling, other income and expenses and directors' drawings from the Tally reports" : ""}, and bank items not in the expenses file${skipped.length ? `. ${skipped.length} bank payment${skipped.length>1?"s":""} totalling ${fm(sum(skipped, v => v))} are awaiting explanation and are not included` : ""}` });
 }
 function packHTML(m){
-  const P = packData(m), t = P.vat ? vatTotals(P.vat) : null, cf = P.per.cashflow || cfWithCosts(m, cfFromBank(m));
+  const P = packData(m), t = P.vat ? vatTotals(P.vat) : null, cf = P.per.cashflow || cfWithReceipts(m, cfWithCosts(m, cfFromBank(m)));
   const tb = (head, rows, foot) => `<div class="pk-tw"><table class="pk"><thead><tr>${head.map((h,i) => `<th${i ? ' class="r"' : ""}>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c,i) => `<td${i ? ' class="r"' : ""}>${c}</td>`).join("")}</tr>`).join("")}</tbody>${foot ? `<tfoot><tr>${foot.map((c,i) => `<td${i ? ' class="r"' : ""}>${c}</td>`).join("")}</tr></tfoot>` : ""}</table></div>`;
   const bk = D.banks.slice().sort((a,b) => N(b.balance) - N(a.balance));
   const qs = (P.per.queries || []), openQ = qs.filter(q => !q.done);
