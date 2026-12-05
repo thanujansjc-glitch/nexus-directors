@@ -442,6 +442,12 @@ table.crx th.r{text-align:right}
 table.crx td{padding:5px 8px;border:none;border-bottom:1px solid #D9D9D9;white-space:nowrap;text-align:left;color:#1c2127}
 table.crx td.r{text-align:right;font-variant-numeric:tabular-nums}table.crx td.sh{background:#F3F8FC}table.crx td.neg{color:#b42318}
 table.crx tfoot td{position:sticky;bottom:0;background:#D9E1F2;font-weight:700;border-bottom:3px double #1c2127}
+.dlbar{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin:0 0 10px;font-size:12px;color:var(--muted)}
+.dlt{display:flex;justify-content:flex-end;gap:6px;margin:4px 0 4px}
+.dlb{border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:7px;padding:3px 10px;font-size:12px;font-weight:600;cursor:pointer}
+.dlb:hover{border-color:var(--accent);color:var(--accent)}
+.pack .dlt .dlb{background:#fff;color:#1c2127;border-color:#d0d5dc}
+@media print{.dlbar,.dlt{display:none}}
 /* grouped alerts */
 .agrp{display:flex;flex-direction:column;gap:6px}.agrp+.agrp{margin-top:8px}
 .alink{all:unset;cursor:pointer;display:block}.alink:focus-visible{outline:2px solid var(--accent);border-radius:6px}
@@ -1497,6 +1503,129 @@ async function vatExport(){
     add("Input", [["#","Date","Supplier","Value","VAT 18%","Total","Invoice ref","Type"]].concat((v.in||[]).map((l,i) => [i+1, l.d, l.s, N(l.value), N(l.vat), N(l.gross), l.ref, l.imp ? "Import" : "Local"])).concat([["","","Total",t.iv,t.ivat,t.ig,""]]), [4,11,40,14,13,14,30]);
     await dl.save({ filename:`VAT workings ${mName(m)}.xlsx`, data: new Uint8Array(X.write(wb, { bookType:"xlsx", type:"array" })) });
   }catch(e){ if(!(e && e.code === "declined")) toast("Couldn't prepare the file."); }
+}
+/* ---------- Excel and PDF downloads for every table and every page ---------- */
+const PDFW = (() => {
+  const W = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
+  const MAP = { "–":150, "—":151, "·":183, "’":146, "‘":145, "“":147, "”":148, "…":133, "•":149, "€":128, "−":45, " ":32, "›":155, "‹":139 };
+  const code = ch => { if(MAP[ch] != null) return MAP[ch]; const c = ch.charCodeAt(0); return c < 256 ? c : 63; };
+  const tw = (t, sz, bold) => { let w = 0; for(const ch of String(t)){ const c = code(ch); w += c >= 32 && c <= 126 ? W[c - 32] : 556; } return w * sz / 1000 * (bold ? 1.06 : 1); };
+  const enc = t => { let o = ""; for(const ch of String(t)){ const c = code(ch); o += c === 40 || c === 41 || c === 92 ? "\\" + String.fromCharCode(c) : String.fromCharCode(c); } return o; };
+  const fit = (t, w, sz, bold) => { t = String(t); if(tw(t, sz, bold) <= w) return t; while(t.length > 1 && tw(t + "…", sz, bold) > w) t = t.slice(0, -1); return t + "…"; };
+  const isNum = t => /^\(?[-−]?[\d,]+(\.\d+)?\)?%?$/.test(String(t).trim()) || /^[–-]$/.test(String(t).trim());
+  return { write(title, sub, sections){
+    const PW = 842, PH = 595, M = 30, pages = []; let ops = [], y = 0;
+    const txt = (x, yy, t, sz, bold, rgb) => ops.push(`BT ${rgb || "0.11 0.13 0.15"} rg /${bold ? "F2" : "F1"} ${sz} Tf ${x.toFixed(1)} ${yy.toFixed(1)} Td (${enc(t)}) Tj ET`);
+    const rect = (x, yy, w, h, rgb) => ops.push(`${rgb} rg ${x.toFixed(1)} ${yy.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re f`);
+    const line = (x1, yy, x2, rgb, wd) => ops.push(`${rgb} RG ${wd || 0.5} w ${x1.toFixed(1)} ${yy.toFixed(1)} m ${x2.toFixed(1)} ${yy.toFixed(1)} l S`);
+    const newPage = () => { if(ops.length) pages.push(ops); ops = []; y = PH - M;
+      txt(M, y - 12, title, 13, true, "0.12 0.22 0.39"); txt(M, y - 26, sub, 8, false, "0.35 0.35 0.35"); y -= 40; };
+    newPage();
+    sections.forEach(sec => {
+      const cols = Math.max(1, ...[sec.head].concat(sec.rows, sec.foot ? [sec.foot] : []).map(r => r.length));
+      const sz = cols > 9 ? 6.5 : 7.5, rh = sz * 1.9, avail = PW - 2 * M;
+      const all = [sec.head].concat(sec.rows, sec.foot ? [sec.foot] : []);
+      let w = Array.from({ length: cols }, (_, i) => { const hd = String(sec.head[i] || ""), word = Math.max(0, ...hd.split(" ").map(x => tw(x, sz, true))) + 8;
+        return Math.min(220, Math.max(30, word, Math.min(tw(hd, sz, true) / 2 + 14, 80), ...sec.rows.concat(sec.foot ? [sec.foot] : []).map(r => tw(r[i] == null ? "" : r[i], sz, true) + 8))); });
+      if(w.reduce((a,b) => a + b, 0) > avail){ let lo = 20, hi = 220; for(let k = 0; k < 30; k++){ const mid = (lo + hi) / 2; if(w.reduce((a, v) => a + Math.min(v, mid), 0) > avail) hi = mid; else lo = mid; } w = w.map(v => Math.min(v, lo)); const t2 = w.reduce((a,b) => a + b, 0); if(t2 > avail) w = w.map(v => v * avail / t2); }
+      const num = Array.from({ length: cols }, (_, i) => sec.rows.length && sec.rows.filter(r => r[i] != null && String(r[i]).trim() !== "").every(r => isNum(r[i])) && sec.rows.some(r => r[i] != null && String(r[i]).trim() !== ""));
+      const wrap2 = (h, wd) => { h = String(h || ""); if(tw(h, sz, true) <= wd) return [h]; const ws = h.split(" "); let a = ""; while(ws.length && tw((a ? a + " " : "") + ws[0], sz, true) <= wd) a = (a ? a + " " : "") + ws.shift(); if(!a) return [fit(h, wd, sz, true)]; return [a, fit(ws.join(" "), wd, sz, true)]; };
+      const HL = sec.head.map((h, i) => wrap2(h, w[i] - 6)), hh = HL.some(l => l.length > 1) ? rh * 1.7 : rh;
+      const head = () => { rect(M, y - hh, w.reduce((a,b) => a + b, 0), hh, "0.12 0.22 0.39"); let x = M; HL.forEach((ls_, i) => { ls_.forEach((t, k) => { const yy = y - hh + sz * 0.6 + (ls_.length - 1 - k) * sz * 1.15 + (hh > rh && ls_.length === 1 ? sz * 0.55 : 0); txt(num[i] ? x + w[i] - 3 - tw(t, sz, true) : x + 3, yy, t, sz, true, "1 1 1"); }); x += w[i]; }); y -= hh; };
+      if(y - 3 * rh - 16 < M + 14) newPage();
+      if(sec.title){ txt(M, y - 12, sec.title, 9.5, true, "0.12 0.22 0.39"); y -= 18; }
+      head();
+      sec.rows.concat(sec.foot ? [{ foot: sec.foot }] : []).forEach(r => {
+        if(y - rh < M + 14){ newPage(); if(sec.title){ txt(M, y - 12, sec.title + " (continued)", 9.5, true, "0.12 0.22 0.39"); y -= 18; } head(); }
+        const cells = r.foot || r, bold = !!r.foot;
+        if(bold) rect(M, y - rh, w.reduce((a,b) => a + b, 0), rh, "0.85 0.88 0.95");
+        let x = M; cells.forEach((c, i) => { if(i >= cols) return; const t = fit(c == null ? "" : c, w[i] - 6, sz, bold); const right = num[i] || (bold && isNum(t)); txt(right ? x + w[i] - 3 - tw(t, sz, bold) : x + 3, y - rh + sz * 0.6, t, sz, bold); x += w[i]; });
+        line(M, y - rh, M + w.reduce((a,b) => a + b, 0), "0.85 0.85 0.85", 0.4); y -= rh;
+      });
+      y -= 14;
+    });
+    pages.push(ops);
+    const objs = [], add = o => { objs.push(o); return objs.length; };
+    const cat = add(""), pgs = add(""), f1 = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"), f2 = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+    const kids = pages.map((o, i) => { const foot = `BT 0.45 0.45 0.45 rg /F1 7 Tf ${M} 16 Td (${enc("Nexus Property Developers (Pvt) Ltd · " + title + " · prepared " + fdate(T) + " · page " + (i + 1) + " of " + pages.length)}) Tj ET`;
+      const st = o.concat([foot]).join("\n"); const c = add(`<< /Length ${st.length} >>\nstream\n${st}\nendstream`);
+      return add(`<< /Type /Page /Parent ${pgs} 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${c} 0 R >>`); });
+    objs[cat - 1] = `<< /Type /Catalog /Pages ${pgs} 0 R >>`; objs[pgs - 1] = `<< /Type /Pages /Kids [${kids.map(k => k + " 0 R").join(" ")}] /Count ${kids.length} >>`;
+    let out = "%PDF-1.4\n%âãÏÓ\n"; const off = [];
+    objs.forEach((o, i) => { off.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+    const xr = out.length; out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + off.map(v => String(v).padStart(10, "0") + " 00000 n \n").join("") + `trailer\n<< /Size ${objs.length + 1} /Root ${cat} 0 R >>\nstartxref\n${xr}\n%%EOF`;
+    const u = new Uint8Array(out.length); for(let i = 0; i < out.length; i++) u[i] = out.charCodeAt(i) & 255; return u;
+  } };
+})();
+const cellTxt = el => String(el.innerText || el.textContent || "").replace(/ /g, " ").replace(/\s*\n\s*/g, " · ").trim();
+function tableData(t){
+  const rows = [...t.querySelectorAll("tr")].filter(tr => !tr.closest("table") || tr.closest("table") === t);
+  const hr = t.querySelector("thead tr") || rows[0]; const head = hr ? [...hr.children].map(cellTxt) : [];
+  const body = [...(t.tBodies.length ? [...t.tBodies].flatMap(b => [...b.rows]) : rows.filter(r => r !== hr))].map(tr => [...tr.cells].map(cellTxt));
+  const ft = t.tFoot && t.tFoot.rows[0] ? [...t.tFoot.rows[0].cells].map(cellTxt) : null;
+  let title = "";
+  for(let n = t; n && n !== document.body && !title; n = n.parentElement){
+    let p = n.previousElementSibling; while(p && !title){ if(/^H[1-4]$/.test(p.tagName) || p.classList.contains("crt")) title = cellTxt(p); else { const h = p.querySelector && p.querySelector("h2,h3,.crt"); if(h && !p.querySelector("table")) title = cellTxt(h); } p = p.previousElementSibling; }
+  }
+  return { title: title || viewName(), head, rows: body.filter(r => r.some(c => c)), foot: ft };
+}
+function viewName(){ const h = document.querySelector("#view h2"); return (h && cellTxt(h)) || ({home:"Today", cash:"Cash and banks", recv:"Sales", pay:"Costs", tax:"Tax", reports:"Reports"}[ui.view] || "Nexus Finance"); }
+const numOf = t => { const s = String(t).trim().replace(/^−/, "-"); if(!/^\(?-?[\d,]+(\.\d+)?\)?$/.test(s) || !/\d/.test(s)) return null; const v = Number(s.replace(/[(),]/g, "")); return isNaN(v) ? null : (/^\(.*\)$/.test(s) ? -v : v); };
+function sheetFromSec(sec, i){
+  const L = XW.col, cols = Math.max(sec.head.length, ...sec.rows.map(r => r.length));
+  const rows = [[{ v: sec.title, s:1 }], [{ v:`Nexus Property Developers (Pvt) Ltd  |  Prepared ${fdate(T)}  |  Amounts in LKR`, s:2 }], [], sec.head.map((h, j) => ({ v:h, s: j && sec.rows.some(r => numOf(r[j]) != null) ? 4 : 3 }))];
+  sec.rows.forEach(r => rows.push(Array.from({ length: cols }, (_, j) => { const v = r[j] == null ? "" : r[j], n = numOf(v); return n != null ? { v:n, s:6 } : { v, s:5 }; })));
+  if(sec.foot) rows.push(Array.from({ length: cols }, (_, j) => { const v = sec.foot[j] == null ? "" : sec.foot[j], n = numOf(v); return n != null ? { v:n, s:10 } : { v, s:9 }; }));
+  const widths = Array.from({ length: cols }, (_, j) => Math.min(45, Math.max(10, ...[sec.head].concat(sec.rows).map(r => String(r[j] || "").length + 2))));
+  let nm = (sec.title || "Sheet").replace(/[\\/?*\[\]:]/g, " ").replace(/\s+/g, " ").trim().slice(0, 31) || "Sheet";
+  const used = sheetFromSec.used = i ? (sheetFromSec.used || new Set()) : new Set(); let k = 2; const base = nm.slice(0, 27); while(used.has(nm.toLowerCase())) nm = `${base} (${k++})`; used.add(nm.toLowerCase());
+  return { name: nm, cols: widths, rows, heights:{ 4:24 }, merges:[`A1:${L(Math.max(cols, 6) - 1)}1`], freeze:5, filter:`A4:${L(cols - 1)}${rows.length - (sec.foot ? 1 : 0)}`, printTitles:"$4:$4" };
+}
+/* the records behind list screens (which have no table of their own) */
+function viewDataSecs(){
+  const fab = fabFor(), m = fab ? [fab[0]] : ui.view === "pay" && ui.cSub === "analysis" ? ["costs"] : ui.view === "tax" ? ["tax"] : [];
+  return m.filter(c => D[c] && D[c].length && S[c]).map(c => { const a = sheetRows(c).map(r => r.slice(0, -2)); const rows = a.slice(1).filter((r, i) => !D[c][i] || !D[c][i].example);
+    return { title: S[c].sheet, head: a[0].map(String), rows: rows.map(r => r.map(v => typeof v === "number" ? fm2(v) : String(v))) }; });
+}
+async function dlTables(kind, secs, name){
+  if(!dl){ toast("Downloads aren't available here"); return; }
+  secs = secs.filter(s => s.head.length || s.rows.length); if(!secs.length){ toast("Nothing to download on this screen"); return; }
+  const fn = `${name} ${fdate(T)}`.replace(/[\\/:*?"<>|]/g, "-");
+  try{
+    if(kind === "xlsx") await dl.save({ filename: fn + ".xlsx", data: XW.write(secs.map(sheetFromSec)) });
+    else await dl.save({ filename: fn + ".pdf", data: PDFW.write(name, `Nexus Property Developers (Pvt) Ltd · prepared ${fdate(T)} · amounts in LKR`, secs) });
+  }catch(e){ if(!(e && e.code === "declined")) toast("Couldn't prepare the file."); }
+}
+/* screens built from cards rather than tables */
+function cardSecs(){
+  const v = $("#view"), out = [];
+  const kt = [...v.querySelectorAll(".kt")].map(b => [cellTxt(b.querySelector(".kl") || b), cellTxt(b.querySelector(".kv2") || b), cellTxt(b.querySelector(".ks") || b)]);
+  if(kt.length) out.push({ title:"Key figures", head:["Measure","Figure","Detail"], rows:kt });
+  const ac = []; let g = ""; v.querySelectorAll(".ac-g, .ac-r").forEach(n => { if(n.classList.contains("ac-g")) g = cellTxt(n); else ac.push([g, cellTxt(n.querySelector(".t") || n), cellTxt(n.querySelector(".d") || n), n.classList.contains("bad") ? "Urgent" : n.classList.contains("warn") ? "Attention" : ""]); });
+  if(ac.length) out.push({ title:"Action centre", head:["When","Item","Detail","Priority"], rows:ac });
+  const u65 = [...v.querySelectorAll(".t65[data-u65]")].map(b => [b.dataset.u65, ...(b.getAttribute("aria-label") || "").split(", ").slice(1)]);
+  if(u65.length) out.push({ title:"65 St Lawrence units", head:["Unit","Size","Status","Customer"], rows:u65 });
+  v.querySelectorAll(".kpi").forEach(k => out.length < 30 && out.push({ title: viewName() + " · summary", head:["Measure","Figure"], rows:[[cellTxt(k.querySelector(".eyebrow,.l,.kl") || k), cellTxt(k.querySelector(".v,.kv,.kv2") || k)]] }));
+  return out.filter(x => x.rows.length);
+}
+function pageSecs(){ const ts = [...document.querySelectorAll("#view table")].map(tableData); return ts.concat(viewDataSecs(), ts.length ? [] : cardSecs()); }
+/* add the buttons after every render */
+function addDownloadButtons(){
+  if(!dl) return;
+  const v = $("#view"); if(!v) return;
+  if(v.querySelector("table") || viewDataSecs().length || cardSecs().length){
+    const bar = document.createElement("div"); bar.className = "dlbar";
+    bar.innerHTML = `<span>Download this page</span><button type="button" class="dlb" data-act="dlpage" data-k="xlsx">Excel</button><button type="button" class="dlb" data-act="dlpage" data-k="pdf">PDF</button>`;
+    v.prepend(bar);
+  }
+  [...v.querySelectorAll("table")].forEach((t, i) => {
+    t.dataset.ti = i;
+    const host = t.closest(".crw, .pk-tw, .scroll, .card") || t;
+    if(host.previousElementSibling && host.previousElementSibling.classList.contains("dlt")) return;
+    const b = document.createElement("div"); b.className = "dlt";
+    b.innerHTML = `<button type="button" class="dlb" data-act="dltab" data-k="xlsx" data-ti="${i}">Excel</button><button type="button" class="dlb" data-act="dltab" data-k="pdf" data-ti="${i}">PDF</button>`;
+    host.parentElement.insertBefore(b, host);
+  });
 }
 /* ---------- styled .xlsx writer (no library): store-only zip + SpreadsheetML ---------- */
 const XW = (() => {
@@ -2953,6 +3082,7 @@ function render(){
   if(ui.view === "reports" && ui.rep === "units"){ ui.view = "recv"; ui.sSub = "units"; ui.rep = "pl"; }
   const V = {home:viewHome, cash:viewCash, recv:viewSales, pay:viewCosts, tax:viewTax, reports:viewReports}[ui.view] || viewHome;
   $("#view").innerHTML = V();
+  try{ addDownloadButtons(); }catch(e){}
   const fb = fabFor(), fab = $("#fab");
   if(fb && canWrite){ fab.hidden = false; fab.dataset.add = fb[0]; if(fb[0]==="costs") fab.dataset.preset = ui.proj; else delete fab.dataset.preset; $("#fablbl").textContent = fb[1]; } else fab.hidden = true;
   resolveNames();
@@ -3406,6 +3536,8 @@ document.addEventListener("click", e => {
     case "docs": docsSheet(); return;
     case "costxl": costSheetExport(); return;
     case "crp": ui.crP = t.dataset.p; render(); return;
+    case "dlpage": dlTables(t.dataset.k, pageSecs(), viewName()); return;
+    case "dltab": { const tb_ = document.querySelector(`#view table[data-ti="${t.dataset.ti}"]`); if(tb_){ const d_ = tableData(tb_); dlTables(t.dataset.k, [d_], d_.title); } return; }
     case "docscopy": copyText(docsText(pendingDocs()), $("#docsmsg")); return;
     case "gocm": closeSheetSilently(); ui.view = "reports"; ui.rep = "close"; ui.cm = t.dataset.m; ls.set("nx-view","reports"); render(); window.scrollTo(0,0); return;
     case "vatq": vatRaiseQueries(); return;
