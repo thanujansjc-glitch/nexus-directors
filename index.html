@@ -475,6 +475,13 @@ i.over{background:var(--bad)}i.due{background:var(--warn)}i.paid{background:var(
 .cal-leg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--muted);margin-top:10px;align-items:center}.cal-leg i{margin-right:5px}
 @media (max-width:560px){.cal-g{grid-template-columns:repeat(7,1fr);gap:3px}.cal-w,.cal-h:nth-child(8){display:none}.cal-c{min-height:50px;padding:3px}.cal-a{font-size:10.5px}}
 .cal-t th,.cal-t td{text-align:left}.cal-t .r{text-align:right}
+.plan-g{display:grid;grid-template-columns:minmax(260px,340px) 1fr;gap:14px;align-items:start;margin-top:10px}
+.plan-s h3{margin:12px 0 4px;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}.plan-s h3:first-child{margin-top:0}
+.plan-c{display:block;padding:7px 0;font-size:13px}.plan-c .spread{gap:8px}.plan-c b{white-space:nowrap}
+.plan-c input[type=range]{width:100%;margin-top:6px;accent-color:var(--accent)}
+.plan-t td,.plan-t th{white-space:nowrap}
+#planout{min-width:0}#planout .kpis{margin-top:0}
+@media (max-width:820px){.plan-g{grid-template-columns:1fr}}
 /* grouped alerts */
 .agrp{display:flex;flex-direction:column;gap:6px}.agrp+.agrp{margin-top:8px}
 .alink{all:unset;cursor:pointer;display:block}.alink:focus-visible{outline:2px solid var(--accent);border-radius:6px}
@@ -1829,6 +1836,86 @@ function d3Act(a, v){
   if(a === "reset"){ d3Frame(true); D3.auto = true; render(); return; }
   if(a === "auto"){ D3.auto = !D3.auto; const b = document.querySelector('[data-d3="auto"]'); if(b) b.textContent = D3.auto ? "Pause turning" : "Turn slowly"; return; }
 }
+/* ---------- what-if cash planner ---------- */
+function planBase(){
+  const cur = T.slice(0, 7), proj = n => D.projects.find(p => p.name === n) || {};
+  const avg = n => { const xs = (proj(n).costMonthly || []).filter(x => x.m < cur).sort((a, b) => a.m.localeCompare(b.m)).slice(-6); return xs.length ? sum(xs, x => N(x.a)) / xs.length : 0; };
+  const rem = n => { const s = proj(n).name ? projStats(proj(n)) : { budget: 0, cost: 0 }; return s.budget - s.cost; };
+  const mo = (n, a) => a > 0 ? (rem(n) > a ? Math.min(12, Math.round(rem(n) / a)) : 3) : 0;
+  const u65 = D.units.filter(u => u.project === "65 St Lawrence" && !isSold(u)), p65 = u65.length ? sum(u65, unitPrice) / u65.length : 0;
+  const c65 = D.costs.filter(c => c.project === "65 St Lawrence" && c.head !== "Land"), b65 = sum(c65, c => N(c.budget)) - sum(c65, c => N(c.actual));
+  const ov = D.periods.filter(p => p.overheads && N(p.overheads.total)).sort((a, b) => String(a.month).localeCompare(String(b.month))).pop();
+  return { a26: avg("26B Nelson"), a29: avg("29 St Lawrence"), m26: mo("26B Nelson", avg("26B Nelson")), m29: mo("29 St Lawrence", avg("29 St Lawrence")), p65, left65: u65.length, b65: Math.max(0, b65), ov: ov ? N(ov.overheads.total) : 0 };
+}
+const PLAN_DEF = b => ({ delay: 0, overdue: 100, tbc: 0, cost: 0, m26: b.m26, m29: b.m29, sales: 0, dep: 20, start65: 12, ov: 0 });
+function planCalc(P, B){
+  const y0 = TODAY.getFullYear(), m0 = TODAY.getMonth(), M = [];
+  for(let i = 0; i < 12; i++){ const d = new Date(y0, m0 + i, 1); M.push({ key: d.getFullYear() + "-" + pad(d.getMonth() + 1), label: MON[d.getMonth()] + " " + String(d.getFullYear()).slice(2), cust: 0, sales: 0, other: 0, build: 0, ovh: 0, bills: 0 }); }
+  const raw = s => { const [y, m] = s.split("-").map(Number); return (y - y0) * 12 + (m - 1 - m0); };
+  const put = (i, k, v) => { if(i >= 0 && i < 12) M[i][k] += v; };
+  D.recv.filter(r => !r.example).forEach(r => { const o = outR(r); if(o <= 0.5) return;
+    if(!r.dueDate){ if(P.tbc) for(let i = 6; i < 12; i++) put(i, "cust", o / 6); return; }
+    if(r.dueDate < T){ const amt = o * P.overdue / 100; for(let i = 0; i < 3; i++) put(i + P.delay, "cust", amt / 3); }
+    else put(Math.max(0, raw(r.dueDate)) + P.delay, "cust", o); });
+  D.pay.forEach(p => { const o = outP(p); if(o > 0) put(Math.max(0, p.dueDate ? raw(p.dueDate) : 0), "bills", o); });
+  D.tax.forEach(t => { if(t.status !== "Paid" && t.status !== "Filed" && N(t.amount) > 0) put(Math.max(0, t.dueDate ? raw(t.dueDate) : 0), "bills", N(t.amount)); });
+  D.cash.forEach(c => { if(!c.date) return; const i = raw(c.date); if(c.direction === "In") put(i, "other", N(c.amount)); else put(i, "bills", N(c.amount)); });
+  D.loans.forEach(l => { if(l.inForecast === "No" || l.status === "Settled") return; const s = loanSched(l);
+    s.draws.forEach(d => { if(d.date >= T) put(raw(d.date), "other", N(d.amount)); }); s.rows.forEach(r => { if(r.date >= T) put(raw(r.date), "bills", r.payment); }); });
+  const k = 1 + P.cost / 100;
+  for(let i = 0; i < 12; i++){ if(i < P.m26) M[i].build += B.a26 * k; if(i < P.m29) M[i].build += B.a29 * k; if(P.start65 < 12 && i >= P.start65) M[i].build += B.b65 / 36 * k; M[i].ovh = B.ov * (1 + P.ov / 100); }
+  let sold = 0; for(let i = 1; i < 12; i++){ const n = Math.min(P.sales, Math.max(0, B.left65 - sold)); put(i, "sales", n * B.p65 * P.dep / 100); for(let j = i + 1; j < 12; j++) put(j, "sales", n * B.p65 * (1 - P.dep / 100) / 36); sold += n; }
+  let bal = cashAtBank(); M.forEach(m => { m.open = bal; m.inn = m.cust + m.sales + m.other; m.out = m.build + m.ovh + m.bills; bal += m.inn - m.out; m.close = bal; });
+  return M;
+}
+function planChart(a, b){
+  const W = 680, H = 240, L = 58, R = 14, Tp = 14, Bt = 26, vals = a.concat(b).map(m => m.close).concat([a[0].open]);
+  let mn = Math.min(0, ...vals), mx = Math.max(0, ...vals); const pv = (mx - mn) * 0.08 || 1; mx += pv; if(mn < 0) mn -= pv;
+  const x = i => L + (W - L - R) * (i / 11), y = v => Tp + (H - Tp - Bt) * (1 - (v - mn) / (mx - mn));
+  let g = ""; for(let i = 0; i <= 4; i++){ const v = mn + (mx - mn) * i / 4; g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${fmM(v)}</text>`; }
+  const line = (M, col, dash) => `<polyline points="${M.map((m, i) => `${x(i)},${y(m.close)}`).join(" ")}" fill="none" stroke="${col}" stroke-width="2.5" ${dash ? 'stroke-dasharray="5 4"' : ""} stroke-linejoin="round"/>` + M.map((m, i) => `<circle cx="${x(i)}" cy="${y(m.close)}" r="${dash ? 2 : 3}" fill="${m.close < 0 ? "var(--bad)" : col}"/>`).join("");
+  const zero = mn < 0 ? `<line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" stroke="var(--bad)" stroke-dasharray="4 3" stroke-width="1.2"/>` : "";
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Month-end cash: current plan and your scenario">${g}${zero}${line(a, "var(--muted)", true)}${line(b, "var(--accent)")}${a.map((m, i) => `<text x="${x(i)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="var(--muted)">${m.label.split(" ")[0]}</text>`).join("")}</svg>`;
+}
+function planOut(){
+  const B = planBase(), P = Object.assign(PLAN_DEF(B), ui.plan || {}), a = planCalc(PLAN_DEF(B), B), b = planCalc(P, B);
+  const low = M => M.reduce((x, m) => m.close < x.close ? m : x, M[0]), neg = M => M.find(m => m.close < 0);
+  const la = low(a), lb = low(b), nb = neg(b), d = b[11].close - a[11].close;
+  return `<section class="kpis">
+      <div class="kpi"><div class="eyebrow">Cash today</div><div class="v">${fmM(cashAtBank())}</div><div class="s">all bank accounts</div></div>
+      <div class="kpi"><div class="eyebrow">Lowest point</div><div class="v" style="color:${lb.close < 0 ? "var(--bad)" : "inherit"}">${fmM(lb.close)}</div><div class="s">${lb.label}${lb.close !== la.close ? ` · plan ${fmM(la.close)}` : ""}</div></div>
+      <div class="kpi"><div class="eyebrow">In 12 months</div><div class="v">${fmM(b[11].close)}</div><div class="s">${Math.abs(d) < 1e5 ? "same as plan" : `${d > 0 ? "+" : "−"}${fmM(Math.abs(d))} vs plan`}</div></div>
+      <div class="kpi"><div class="eyebrow">Cash runs out</div><div class="v" style="color:${nb ? "var(--bad)" : "var(--good)"}">${nb ? nb.label : "No"}</div><div class="s">${nb ? "balance goes below zero" : "stays positive all year"}</div></div></section>
+    <section class="card chart"><div class="hd"><div><h3>Month-end cash</h3><div class="note">Dashed grey: current plan · solid: your scenario</div></div></div>${planChart(a, b)}</section>
+    <section class="card"><h3>Month by month (your scenario)</h3><div class="scroll"><table class="qt plan-t"><thead><tr><th>Month</th><th class="r">Customers</th><th class="r">New 65 sales</th><th class="r">Construction</th><th class="r">Overheads, bills, tax</th><th class="r">Net</th><th class="r">Cash at month-end</th></tr></thead><tbody>
+      ${b.map(m => `<tr><td>${m.label}</td><td class="r">${fm(m.cust + m.other)}</td><td class="r">${m.sales ? fm(m.sales) : "–"}</td><td class="r">${fm(m.build)}</td><td class="r">${fm(m.ovh + m.bills)}</td><td class="r ${m.inn - m.out < 0 ? "neg" : ""}">${fm(m.inn - m.out)}</td><td class="r ${m.close < 0 ? "neg" : ""}"><b>${fm(m.close)}</b></td></tr>`).join("")}
+      </tbody></table></div></section>`;
+}
+function viewPlan(){
+  const B = planBase(), P = Object.assign(PLAN_DEF(B), ui.plan || {}); ui.plan = P;
+  const mo = n => n >= 12 ? "all 12 months" : n === 0 ? "stops now" : `${n} month${n > 1 ? "s" : ""}`;
+  const S = [
+    ["Customers", [
+      ["delay", "Customers pay late by", 0, 3, 1, v => v ? `${v} month${v > 1 ? "s" : ""}` : "on time"],
+      ["overdue", "Overdue money collected (next 3 months)", 0, 100, 10, v => v + "%"],
+      ["tbc", `Undated instalments received (spread ${MON[(TODAY.getMonth() + 6) % 12]}–${MON[(TODAY.getMonth() + 11) % 12]})`, 0, 1, 1, v => v ? "yes" : "no"]]],
+    ["65 St Lawrence", [
+      ["sales", "New sales per month", 0, 4, 1, v => v ? `${v} flat${v > 1 ? "s" : ""}` : "none"],
+      ["dep", "Paid on signing", 10, 40, 5, v => v + "% of price"],
+      ["start65", "Construction starts in", 0, 12, 1, v => v >= 12 ? "not this year" : v === 0 ? "now" : `${v} month${v > 1 ? "s" : ""}`]]],
+    ["Spending", [
+      ["cost", "Construction costs", -30, 50, 5, v => v ? (v > 0 ? "+" : "") + v + "%" : "as now"],
+      ["m26", "26B Nelson spending continues for", 0, 12, 1, mo],
+      ["m29", "29 St Lawrence spending continues for", 0, 12, 1, mo],
+      ["ov", "Company overheads", -30, 30, 5, v => v ? (v > 0 ? "+" : "") + v + "%" : "as now"]]]];
+  const ctl = ([k, l, a, b, s, f]) => `<label class="plan-c"><span class="spread"><span>${l}</span><b id="pv-${k}">${f(P[k])}</b></span><input type="range" min="${a}" max="${b}" step="${s}" value="${P[k]}" data-plan="${k}"></label>`;
+  planViewFmt = Object.fromEntries(S.flatMap(g => g[1]).map(c => [c[0], c[5]]));
+  return `${exampleBanner()}<div class="spread"><div><h2 style="margin-bottom:2px">What-if cash planner</h2><p class="note" style="margin:0">Move the sliders – the forecast redraws straight away. Nothing is saved or changed.</p></div><button class="btn small" type="button" data-act="planreset">Reset</button></div>
+  <div class="plan-g"><section class="card plan-s">${S.map(([h, cs]) => `<h3>${h}</h3>${cs.map(ctl).join("")}`).join("")}
+    <p class="note">Plan assumptions: construction at the last 6 months' average (26B ${fmM(B.a26)}, 29 St Lawrence ${fmM(B.a29)} a month); overheads ${fmM(B.ov)} a month; 65 St Lawrence average unsold price ${fmM(B.p65)}, building cost ${fmM(B.b65)} over 36 months, balance of each new sale paid over 36 months; bills, tax and loans as recorded in the app.</p></section>
+    <div id="planout">${planOut()}</div></div>`;
+}
+let planViewFmt = {};
 /* ---------- collections calendar ---------- */
 function calStatus(r){ return outR(r) <= 0.5 ? "paid" : r.dueDate < T ? "over" : "due"; }
 function viewCal(){
@@ -2325,6 +2412,7 @@ function todayHead(){
       ${sc("Queries", 'data-act="queries"', oq || "")}
       ${sc("Month-end", `data-act="gocm" data-m="${mPrev(T.slice(0,7))}"`)}
       ${sc("Monthly pack", 'data-go="reports" data-f="pack"')}
+      ${sc("What if?", 'data-go="reports" data-f="plan"')}
       ${sc("Tax calendar", 'data-go="tax" data-f="upcoming"')}
       ${isOwnerView && mcpNS ? sc(importState.busy ? "Importing…" : "Import now", 'data-act="importnow"') : ""}
     </div></section>`;
@@ -2729,12 +2817,12 @@ function plSum(rows){
   const s = {revenue:0,cos:0,admin:0,selling:0,finance:0,other:0,tax:0}; rows.forEach(r => Object.keys(s).forEach(k => s[k] += N(r[k])));
   s.gp = s.revenue - s.cos; s.op = s.gp - s.admin - s.selling; s.pbt = s.op - s.finance + s.other; s.pat = s.pbt - s.tax; return s;
 }
-const REPS = [["pack","Monthly pack"],["pl","Income statement"],["bs","Balance sheet"],["proj","Projects"],["loans","Loans"],["fc","Forecasts"],["close","Month-end"]];
+const REPS = [["pack","Monthly pack"],["plan","What-if planner"],["pl","Income statement"],["bs","Balance sheet"],["proj","Projects"],["loans","Loans"],["fc","Forecasts"],["close","Month-end"]];
 function repHead(){
   return `${exampleBanner()}<h2>Reports</h2><div class="seg" role="group" aria-label="Report">${REPS.map(([k,l])=>`<button data-rep="${k}" aria-pressed="${ui.rep===k}">${l}</button>`).join("")}</div>`;
 }
 function viewReports(){
-  return repHead() + ({pl:repPL, bs:repBS, proj:repProj, loans:repLoans, fc:() => viewForecasts().replace("<h2>Forecasts</h2>",""), close:repClose, pack:repPack}[ui.rep] || repPL)();
+  return repHead() + ({pl:repPL, bs:repBS, proj:repProj, loans:repLoans, fc:() => viewForecasts().replace("<h2>Forecasts</h2>",""), close:repClose, pack:repPack, plan:viewPlan}[ui.rep] || repPL)();
 }
 function repPL(){
   const rows = D.pl.filter(r => r.month).slice().sort((a,b)=>a.month.localeCompare(b.month));
@@ -3917,6 +4005,7 @@ document.addEventListener("click", e => {
     case "packm": ui.packM = t.dataset.m; render(); return;
     case "packprint": try{ window.print(); }catch(e){ toast("Printing isn't available here. Use Download instead."); } return;
     case "packdl": packDownload(); return;
+    case "planreset": ui.plan = null; render(); return;
     case "stmtpdf": { const a = stmtAccounts().find(x => x.key === ui.stmtKey); if(!a || !dl) return; (async () => { try{ await dl.save({ filename: `Statement - ${a.customer} - ${a.project} ${a.unit} - ${fdate(T)}.pdf`.replace(/[\\/:*?"<>|]/g, "-"), data: stmtPDF(a) }); }catch(e){ if(!(e && e.code === "declined")){ console.error(e); toast("Couldn't prepare the statement."); } } })(); return; }
     case "stmtcopy": { const a = stmtAccounts().find(x => x.key === ui.stmtKey); if(!a) return; try{ navigator.clipboard.writeText(stmtMsg(a)).then(() => toast("Message copied"), () => toast("Couldn't copy – use WhatsApp reminder")); }catch(e){ toast("Couldn't copy – use WhatsApp reminder"); } return; }
     case "packx": { const pk = document.querySelector("#view .pack"); if(!pk || !dl) return; const bl = packModel(pk), nm = `Nexus monthly pack - ${mName(ui.packM)}`;
@@ -3972,7 +4061,7 @@ document.addEventListener("change", e => {
   if(e.target.id === "imp-col"){ imp = null; const o = $("#imp-out"); if(o) o.innerHTML = ""; }
   if(sheet && sheet.col === "units" && e.target.closest("#sheetform")) previewSchedule();
 });
-document.addEventListener("input", e => { if(e.target.id === "srchq"){ const r = $("#srchres"); if(r) r.innerHTML = searchResults(e.target.value); return; } if(e.target.id === "vatpaste"){ ui.vatPaste.text = e.target.value; return; } if(e.target.id === "scannote"){ scanUI.note = e.target.value; return; } if(sheet && sheet.col === "units" && e.target.closest("#sheetform")){ clearTimeout(previewSchedule.t); previewSchedule.t = setTimeout(previewSchedule, 250); } });
+document.addEventListener("input", e => { if(e.target.dataset && e.target.dataset.plan){ const k = e.target.dataset.plan; ui.plan = Object.assign({}, ui.plan, { [k]: Number(e.target.value) }); const l = document.getElementById("pv-" + k); if(l && planViewFmt[k]) l.textContent = planViewFmt[k](ui.plan[k]); const o = document.getElementById("planout"); if(o) o.innerHTML = planOut(); return; } if(e.target.id === "srchq"){ const r = $("#srchres"); if(r) r.innerHTML = searchResults(e.target.value); return; } if(e.target.id === "vatpaste"){ ui.vatPaste.text = e.target.value; return; } if(e.target.id === "scannote"){ scanUI.note = e.target.value; return; } if(sheet && sheet.col === "units" && e.target.closest("#sheetform")){ clearTimeout(previewSchedule.t); previewSchedule.t = setTimeout(previewSchedule, 250); } });
 document.addEventListener("submit", e => { if(e.target.id === "sheetform"){ e.preventDefault(); save(); } });
 document.addEventListener("keydown", e => { if(e.key === "Escape" && sheet) closeSheet(); });
 const _schedRun = schedAfter.run;
