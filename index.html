@@ -461,6 +461,20 @@ table.crx tfoot td{position:sticky;bottom:0;background:#D9E1F2;font-weight:700;b
 @media (max-width:640px){.d3info{position:static;width:auto;margin:8px;box-shadow:none}#d3c{height:58vh}}
 .stmtc a.btn{text-decoration:none;color:var(--fg)}
 .stmtc select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--fg);font:inherit}
+.cal-hd{align-items:center;margin-bottom:8px}.cal-hd h3{margin:0}
+.cal-g{display:grid;grid-template-columns:repeat(7,1fr) 76px;gap:4px}
+.cal-h{font-size:11px;font-weight:600;color:var(--muted);text-align:center;padding:2px 0;text-transform:uppercase;letter-spacing:.04em}
+.cal-c{min-height:64px;border:1px solid var(--line);border-radius:9px;background:var(--surface);padding:5px 6px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;font:inherit;color:var(--fg)}
+.cal-c.off{border:0;background:none}.cal-c:disabled{opacity:.55;cursor:default}
+.cal-c.today{outline:2px solid var(--accent);outline-offset:-1px}.cal-c.sel{box-shadow:inset 0 0 0 2px var(--fg)}
+.cal-c.over{background:color-mix(in srgb,var(--bad) 12%,var(--surface))}.cal-c.due{background:color-mix(in srgb,var(--warn) 12%,var(--surface))}.cal-c.paid{background:color-mix(in srgb,var(--good) 10%,var(--surface))}
+.cal-n{font-size:12px;font-weight:600;color:var(--muted)}.cal-a{font-size:13px;font-weight:700}
+.cal-k{display:flex;gap:3px;flex-wrap:wrap}.cal-k i,.cal-leg i{width:7px;height:7px;border-radius:50%;display:inline-block}
+i.over{background:var(--bad)}i.due{background:var(--warn)}i.paid{background:var(--good)}
+.cal-w{display:flex;flex-direction:column;justify-content:center;align-items:flex-end;font-size:12.5px;padding-right:4px;border-left:1px dashed var(--line)}.cal-w small{color:var(--muted);font-size:11px}
+.cal-leg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--muted);margin-top:10px;align-items:center}.cal-leg i{margin-right:5px}
+@media (max-width:560px){.cal-g{grid-template-columns:repeat(7,1fr);gap:3px}.cal-w,.cal-h:nth-child(8){display:none}.cal-c{min-height:50px;padding:3px}.cal-a{font-size:10.5px}}
+.cal-t th,.cal-t td{text-align:left}.cal-t .r{text-align:right}
 /* grouped alerts */
 .agrp{display:flex;flex-direction:column;gap:6px}.agrp+.agrp{margin-top:8px}
 .alink{all:unset;cursor:pointer;display:block}.alink:focus-visible{outline:2px solid var(--accent);border-radius:6px}
@@ -1815,6 +1829,47 @@ function d3Act(a, v){
   if(a === "reset"){ d3Frame(true); D3.auto = true; render(); return; }
   if(a === "auto"){ D3.auto = !D3.auto; const b = document.querySelector('[data-d3="auto"]'); if(b) b.textContent = D3.auto ? "Pause turning" : "Turn slowly"; return; }
 }
+/* ---------- collections calendar ---------- */
+function calStatus(r){ return outR(r) <= 0.5 ? "paid" : r.dueDate < T ? "over" : "due"; }
+function viewCal(){
+  const m = ui.calM || T.slice(0, 7), P = ui.recvP && ui.recvP !== "all" ? ui.recvP : null;
+  const rs = D.recv.filter(r => !r.example && r.dueDate && r.dueDate.slice(0, 7) === m && (!P || r.project === P));
+  const byD = {}; rs.forEach(r => (byD[r.dueDate] = byD[r.dueDate] || []).push(r));
+  const [y, mo] = m.split("-").map(Number), first = new Date(y, mo - 1, 1), nd = new Date(y, mo, 0).getDate(), lead = (first.getDay() + 6) % 7;
+  const cells = []; for(let i = 0; i < lead; i++) cells.push(null); for(let d = 1; d <= nd; d++) cells.push(`${m}-${String(d).padStart(2, "0")}`); while(cells.length % 7) cells.push(null);
+  const weeks = []; for(let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+  const sel = ui.calD && ui.calD.slice(0, 7) === m ? ui.calD : null;
+  const tot = sum(rs, r => N(r.amount)), got = sum(rs, r => Math.min(N(r.received), N(r.amount))), over = sum(rs.filter(r => calStatus(r) === "over"), outR), come = sum(rs.filter(r => calStatus(r) === "due"), outR);
+  const cell = d => { if(!d) return `<div class="cal-c off"></div>`; const L = byD[d] || [], st = { paid: 0, over: 0, due: 0 }; L.forEach(r => st[calStatus(r)]++);
+    const amt = sum(L, r => calStatus(r) === "paid" ? N(r.amount) : outR(r)), cls = st.over ? "over" : st.due ? "due" : L.length ? "paid" : "";
+    return `<button type="button" class="cal-c ${cls} ${d === T ? "today" : ""} ${d === sel ? "sel" : ""}" data-cald="${d}" ${L.length ? "" : "disabled"} aria-label="${fdate(d)}${L.length ? `, ${L.length} instalment${L.length > 1 ? "s" : ""}, ${fm(amt)}` : ""}">
+      <span class="cal-n">${+d.slice(8)}</span>${L.length ? `<span class="cal-a">${fmM(amt)}</span><span class="cal-k">${["over","due","paid"].filter(k => st[k]).map(k => `<i class="${k}"></i>`.repeat(Math.min(st[k], 3))).join("")}</span>` : ""}</button>`; };
+  const wk = w => { const L = w.filter(Boolean).flatMap(d => byD[d] || []); return `<div class="cal-w"><b>${L.length ? fmM(sum(L, r => N(r.amount))) : "–"}</b>${L.length ? `<small>${fmM(sum(L, outR))} open</small>` : ""}</div>`; };
+  const list = (sel ? byD[sel] || [] : rs).slice().sort((a, b) => a.dueDate.localeCompare(b.dueDate) || String(a.customer).localeCompare(String(b.customer)));
+  const stc = r => { const s = calStatus(r); return s === "paid" ? chip("Received", "good") : s === "over" ? chip("Overdue " + days(r.dueDate, T) + "d", "bad") : chip("Due", "warn"); };
+  const allProjs = [...new Set(D.recv.map(r => r.project).filter(Boolean))].sort();
+  const tbc = D.recv.filter(r => !r.example && !r.dueDate && outR(r) > 0.5 && (!P || r.project === P));
+  return `${exampleBanner()}<h2>Collections calendar</h2>
+  ${allProjs.length > 1 ? `<div class="seg" role="group" aria-label="Project">${[["all","All projects"]].concat(allProjs.map(p => [p, p])).map(([k, l]) => `<button data-rp="${esc(k)}" aria-pressed="${(ui.recvP || "all") === k}">${esc(l)}</button>`).join("")}</div>` : ""}
+  <section class="card cal">
+    <div class="spread cal-hd"><button class="btn small" type="button" data-calm="${mPrev(m)}" aria-label="Previous month">‹</button><h3>${mName(m)}</h3><button class="btn small" type="button" data-calm="${mNext(m)}" aria-label="Next month">›</button></div>
+    <div class="cal-g"><div class="cal-h">Mon</div><div class="cal-h">Tue</div><div class="cal-h">Wed</div><div class="cal-h">Thu</div><div class="cal-h">Fri</div><div class="cal-h">Sat</div><div class="cal-h">Sun</div><div class="cal-h">Week</div>
+      ${weeks.map(w => w.map(cell).join("") + wk(w)).join("")}</div>
+    <div class="cal-leg"><span><i class="over"></i>Overdue</span><span><i class="due"></i>Due</span><span><i class="paid"></i>Received</span>${m !== T.slice(0, 7) ? `<button class="linkbtn" type="button" data-calm="${T.slice(0, 7)}">Back to this month</button>` : ""}</div>
+  </section>
+  <section class="kpis">
+    <div class="kpi"><div class="eyebrow">Due in ${MON[mo - 1]}</div><div class="v">${fmM(tot)}</div><div class="s">${rs.length} instalment${rs.length !== 1 ? "s" : ""}</div></div>
+    <div class="kpi"><div class="eyebrow">Already received</div><div class="v" style="color:var(--good)">${fmM(got)}</div><div class="s">${tot ? Math.round(got / tot * 100) : 0}% of the month</div></div>
+    <div class="kpi"><div class="eyebrow">Overdue</div><div class="v" style="color:${over ? "var(--bad)" : "inherit"}">${fmM(over)}</div><div class="s">past due, not yet paid</div></div>
+    <div class="kpi"><div class="eyebrow">Still to come</div><div class="v">${fmM(come)}</div><div class="s">due later this month</div></div>
+  </section>
+  <section class="card"><div class="spread"><h3>${sel ? fdate(sel) : "All instalments in " + mName(m)}</h3>${sel ? `<button class="linkbtn" type="button" data-cald="">Show whole month</button>` : ""}</div>
+    ${list.length ? `<div class="scroll"><table class="qt cal-t"><thead><tr><th>Due</th><th>Customer</th><th>Project · unit</th><th>Instalment</th><th class="r">Amount</th><th class="r">Still to pay</th><th>Status</th></tr></thead><tbody>
+      ${list.map(r => `<tr data-edit="recv:${esc(r.id)}"><td>${fdate(r.dueDate)}</td><td>${esc(r.customer)}</td><td>${esc(r.project)} ${esc(r.unit)}</td><td>${esc(r.ref || "")}</td><td class="r">${fm(N(r.amount))}</td><td class="r">${outR(r) > 0.5 ? fm(outR(r)) : "–"}</td><td>${stc(r)}</td></tr>`).join("")}
+      </tbody><tfoot><tr><td colspan="4">Total</td><td class="r">${fm(sum(list, r => N(r.amount)))}</td><td class="r">${fm(sum(list, outR))}</td><td></td></tr></tfoot></table></div>` : `<p class="note">Nothing due ${sel ? "on this day" : "this month"}.</p>`}
+  </section>
+  ${tbc.length ? `<p class="note">${tbc.length} open instalment${tbc.length !== 1 ? "s" : ""} (LKR ${fm(sum(tbc, outR))}) have no due date yet and are not on the calendar — see Customer instalments → Date TBC.</p>` : ""}`;
+}
 /* ---------- customer statements: PDF + WhatsApp reminder ---------- */
 function stmtAccounts(){
   const m = {}; D.recv.filter(r => !r.example && r.customer).forEach(r => { const k = `${r.project}|${r.unit}`; (m[k] = m[k] || { key: k, project: r.project, unit: r.unit, customers: new Set(), rows: [] }).rows.push(r); m[k].customers.add(r.customer); });
@@ -2992,8 +3047,9 @@ function viewForecasts(){
 /* ---------- Sales and Costs (grouped tabs) ---------- */
 function subSeg(attr, cur, opts){ return `<div class="seg" role="group" aria-label="Section">${opts.map(([k,l])=>`<button data-${attr}="${k}" aria-pressed="${k===cur}">${l}</button>`).join("")}</div>`; }
 function viewSales(){
-  const sub = ["units","b65"].includes(ui.sSub) ? ui.sSub : "recv";
-  const seg = subSeg("ssub", sub, [["recv","Customer instalments"],["units","Units"],["b65","65 St Lawrence bookings"]]);
+  const sub = ["units","b65","cal"].includes(ui.sSub) ? ui.sSub : "recv";
+  const seg = subSeg("ssub", sub, [["recv","Customer instalments"],["cal","Collections calendar"],["units","Units"],["b65","65 St Lawrence bookings"]]);
+  if(sub === "cal") return seg + viewCal();
   if(sub === "b65") return seg + viewB65();
   return sub === "units" ? `${exampleBanner()}<h2>Units</h2>${seg}${repUnits()}` : seg + viewRecv();
 }
@@ -3816,6 +3872,8 @@ document.addEventListener("click", e => {
   if(d.units){ ui.view = "recv"; ui.sSub = "units"; ui.uProj = d.units; ui.proj = null; ls.set("nx-view","recv"); render(); window.scrollTo(0,0); return; }
   if(d.u65){ if(!db){ toast("Data isn't connected in this view"); return; } const b = (D.book65||[]).find(x => x.unit === d.u65 && x.status !== "Cancelled"); if(b) openForm("book65", b.id); else if(canWrite) openForm("book65", null, { unit: d.u65 }); else toast(d.u65 + " is available"); return; }
   if(d.bf){ ui.bF = d.bf; render(); return; }
+  if(d.calm !== undefined && d.calm){ ui.calM = d.calm; ui.calD = null; render(); return; }
+  if(d.cald !== undefined){ ui.calD = d.cald || null; render(); return; }
   if(d.ssub){ ui.sSub = d.ssub; ui.proj = null; render(); window.scrollTo(0,0); return; }
   if(d.csub){ ui.cSub = d.csub; ui.proj = null; render(); window.scrollTo(0,0); return; }
   if(d.bsub){ ui.bSub = d.bsub; render(); return; }
