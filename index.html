@@ -482,6 +482,7 @@ i.over{background:var(--bad)}i.due{background:var(--warn)}i.paid{background:var(
 .plan-t td,.plan-t th{white-space:nowrap}
 #planout{min-width:0}#planout .kpis{margin-top:0}
 @media (max-width:820px){.plan-g{grid-template-columns:1fr}}
+.ann-h{margin:18px 0 8px}
 /* grouped alerts */
 .agrp{display:flex;flex-direction:column;gap:6px}.agrp+.agrp{margin-top:8px}
 .alink{all:unset;cursor:pointer;display:block}.alink:focus-visible{outline:2px solid var(--accent);border-radius:6px}
@@ -842,19 +843,7 @@ function agingOf(rows, outFn){
   return b;
 }
 function forecast(){
-  const y0 = TODAY.getFullYear(), m0 = TODAY.getMonth();
-  const M = []; for(let i=0;i<12;i++){ const d = new Date(y0, m0+i, 1); M.push({key:d.getFullYear()+"-"+pad(d.getMonth()+1), label:MON[d.getMonth()]+" "+String(d.getFullYear()).slice(2), inn:0, out:0, loan:0}); }
-  const raw = s => { const [y,m] = s.split("-").map(Number); return (y-y0)*12 + (m-1-m0); };
-  const idx = s => { if(!s) return 0; const i = raw(s); return i < 0 ? 0 : i; };
-  D.recv.forEach(r => { const o = outR(r); if(o>0 && r.dueDate){ const i = idx(r.dueDate); if(i<12) M[i].inn += o; }});
-  D.pay.forEach(p => { const o = outP(p); if(o>0){ const i = idx(p.dueDate); if(i<12) M[i].out += o; }});
-  D.tax.forEach(t => { if(t.status !== "Paid" && t.status !== "Filed" && N(t.amount) > 0){ const i = idx(t.dueDate); if(i<12) M[i].out += N(t.amount); }});
-  D.cash.forEach(c => { if(!c.date) return; const i = raw(c.date); if(i < 0 || i > 11) return; if(c.direction === "In") M[i].inn += N(c.amount); else M[i].out += N(c.amount); });
-  D.loans.forEach(l => { if(l.inForecast === "No" || l.status === "Settled") return; const s = loanSched(l);
-    s.draws.forEach(d => { if(d.date < T) return; const i = raw(d.date); if(i >= 0 && i < 12) M[i].inn += N(d.amount); });
-    s.rows.forEach(r => { if(r.date < T) return; const i = raw(r.date); if(i >= 0 && i < 12){ M[i].out += r.payment; M[i].loan += r.payment; } }); });
-  let bal = cashAtBank(); M.forEach(m => { m.open = bal; bal += m.inn - m.out; m.close = bal; });
-  return M;
+  const B = planBase(); return planCalc(PLAN_DEF(B), B).map(m => ({ key: m.key, label: m.label, inn: m.inn, out: m.out, loan: 0, open: m.open, close: m.close }));
 }
 function buildSchedule(u){
   const price = unitPrice(u), bp = N(u.bookingPct), n = Math.max(0, Math.round(N(u.instalments)));
@@ -1040,7 +1029,7 @@ const TABS = [
 function fabFor(){
   if(ui.view === "cash") return ["banks","Bank balance"];
   if(ui.view === "recv") return ui.sSub === "units" ? ["units","Unit"] : ui.sSub === "b65" ? ["book65","Booking"] : ["recv","Instalment"];
-  if(ui.view === "pay") return ui.cSub === "analysis" ? null : ui.cSub === "budget" ? (ui.proj ? ["costs","Cost line"] : ["projects","Project"]) : ["pay","Supplier bill"];
+  if(ui.view === "pay") return ui.cSub === "analysis" ? null : (ui.proj ? ["costs","Cost line"] : ["projects","Project"]);
   if(ui.view === "tax") return ui.tSub === "vat" ? null : ["tax","Deadline"];
   if(ui.view === "reports"){
     if(ui.rep === "proj") return ui.proj ? ["costs","Cost line"] : ["projects","Project"];
@@ -1095,7 +1084,7 @@ function viewHome(){
   <div class="hgrid">
     <div class="hcol">${homeAlerts()}${scanCard()}</div>
     <div class="hcol">
-      ${spark ? `<section class="card chart"><div class="hd"><div><h3>Cash outlook</h3><div class="note">Projected month-end bank balance, next 12 months</div></div><button class="btn small" data-go="cash">Details</button></div>${spark}<div class="kv"><span>Lowest point</span><b class="${low.close < 0 ? "neg" : ""}">${esc(low.label)} · LKR ${fmM(low.close)}</b></div></section>` : ""}
+      ${spark ? `<section class="card chart"><div class="hd"><div><h3>Cash outlook</h3><div class="note">Projected month-end bank balance, next 12 months</div></div><button class="btn small" data-go="reports" data-f="plan">What if?</button></div>${spark}<div class="kv"><span>Lowest point</span><b class="${low.close < 0 ? "neg" : ""}">${esc(low.label)} · LKR ${fmM(low.close)}</b></div></section>` : ""}
       ${F.length ? `<section class="card"><div class="hd"><div><h3>Projects</h3><div class="note">Budget spent and forecast profit</div></div><button class="btn small" data-go="pay" data-csub2="analysis">Analysis</button></div>
         <div class="prj">${F.map(f => `<button class="linkbtn prow" data-go="pay" data-csub2="analysis"><div class="spread"><b>${esc(f.name)}</b><span class="${f.var < -1 ? "neg" : ""}">${f.var < -1 ? "Over budget " + fmM(-f.var) : "Profit " + fmM(f.profit)}</span></div>
           <div class="prog ${f.var < -1 ? "bad" : ""}"><span style="width:${Math.max(1, Math.min(100, f.used)).toFixed(1)}%"></span></div><div class="note">${f.used.toFixed(0)}% of budget spent${f.sales ? ` · margin ${(f.profit / f.sales * 100).toFixed(1)}%` : ""}</div></button>`).join("")}</div></section>` : ""}
@@ -1219,20 +1208,13 @@ function viewCash(){
   </section>
   ${recSection()}
   <section class="card chart stack">
-    <div><h3>12-month cash flow forecast</h3><div class="note">Starts from today's bank balances. Adds open customer instalments and future loan drawdowns; subtracts open supplier bills, tax with an amount, loan repayments and interest, and planned items. Anything overdue is placed in this month.</div></div>
+    <div class="spread"><div><h3>12-month cash flow forecast</h3><div class="note">Same forecast as the What-if planner's plan: customer instalments (overdue collected over 3 months), construction at the last 6 months' pace, overheads, tax and loans.</div></div><button class="btn small" data-go="reports" data-f="plan">What if?</button></div>
     ${forecastChart(fc,false)}
     <div class="scroll"><table><thead><tr><th>Month</th><th>Cash in</th><th>Cash out</th>${hasLoan?"<th>of which loan</th>":""}<th>Net</th><th>Closing</th></tr></thead><tbody>
       ${fc.map(m => `<tr><td>${m.label}</td><td>${fmM(m.inn)}</td><td>${fmM(m.out)}</td>${hasLoan?`<td>${fmM(m.loan)}</td>`:""}<td class="${m.inn-m.out<0?"neg":""}">${fmM(m.inn-m.out)}</td><td class="${m.close<0?"neg":""}"><b>${fmM(m.close)}</b></td></tr>`).join("")}
       <tr class="tot"><td>12 months</td><td>${fmM(totIn)}</td><td>${fmM(totOut)}</td>${hasLoan?`<td>${fmM(sum(fc,m=>m.loan))}</td>`:""}<td class="${totIn-totOut<0?"neg":""}">${fmM(totIn-totOut)}</td><td>${fmM(fc[11].close)}</td></tr>
     </tbody></table></div>
   </section>
-  <section class="stack">
-    <div class="spread"><h3>Planned cash items</h3>${canWrite?`<button class="btn small" data-add="cash">Add item</button>`:""}</div>
-    <div class="note">Salaries, equity injections, rent and anything not already in customers, suppliers, tax or loans. Bank loans go under Reports → Loans so their interest and repayments are worked out for you.</div>
-    ${notReady("cash") ? loadingList() : items.length ? `<div class="list">${items.map(c => `
-      <button class="item" data-edit="cash:${esc(c.id)}"><div><div class="t">${esc(c.description)}${exChip(c)}</div><div class="d">${fdate(c.date)} · ${esc(c.category||"")}${c.project?" · "+esc(c.project):""}</div></div>
-      <div class="amt" style="color:${c.direction==="In"?"var(--good)":"var(--fg)"}">${c.direction==="In"?"+":"−"}${fm(N(c.amount))}<small>${c.direction==="In"?"cash in":"cash out"}</small></div></button>`).join("")}</div>`
-      : emptyState("No planned items. Add salaries and other regular payments so the forecast is complete.","cash")}
   </section>`;
 }
 
@@ -1844,7 +1826,7 @@ function planBase(){
   const mo = (n, a) => a > 0 ? (rem(n) > a ? Math.min(12, Math.round(rem(n) / a)) : 3) : 0;
   const u65 = D.units.filter(u => u.project === "65 St Lawrence" && !isSold(u)), p65 = u65.length ? sum(u65, unitPrice) / u65.length : 0;
   const c65 = D.costs.filter(c => c.project === "65 St Lawrence" && c.head !== "Land"), b65 = sum(c65, c => N(c.budget)) - sum(c65, c => N(c.actual));
-  const ov = D.periods.filter(p => p.overheads && N(p.overheads.total)).sort((a, b) => String(a.month).localeCompare(String(b.month))).pop();
+  const ov = (D.periods || []).filter(p => p.overheads && N(p.overheads.total)).sort((a, b) => String(a.id || a.month).localeCompare(String(b.id || b.month))).pop();
   return { a26: avg("26B Nelson"), a29: avg("29 St Lawrence"), m26: mo("26B Nelson", avg("26B Nelson")), m29: mo("29 St Lawrence", avg("29 St Lawrence")), p65, left65: u65.length, b65: Math.max(0, b65), ov: ov ? N(ov.overheads.total) : 0 };
 }
 const PLAN_DEF = b => ({ delay: 0, overdue: 100, tbc: 0, cost: 0, m26: b.m26, m29: b.m29, sales: 0, dep: 20, start65: 12, ov: 0 });
@@ -2365,7 +2347,7 @@ function dashTiles(){
   return `<section class="kstrip">
     ${tile('data-go="cash"', "Cash at bank", fmM(cab), D.banks.length ? `${D.banks.length} accounts · 12-month outlook` : (notReady("banks") ? "Loading…" : "Add your bank accounts"), fc.length ? spark(fc.map(m => m.close), { w:200, h:34 }) : "", "acc")}
     ${tile('data-go="recv"', "Receivable", fmM(rTot), rOver.length ? red(fmM(sum(rOver,outR)) + " overdue") : `${ro.length} open`, spark(rh.map(x => x.col), { w:200, h:34, bars:true, color:"var(--good)" }) + `<div class="kx">Collected, last 6 months</div>`)}
-    ${tile('data-go="pay"', "Payable", fmM(pTot), `${po.length} open bill${po.length===1?"":"s"} · ${pSoon.length} due in 14 days`)}
+    ${(() => { const cm = T.slice(0, 7), dm = D.recv.filter(r => !r.example && r.dueDate && r.dueDate.slice(0, 7) === cm && outR(r) > 0.5); return tile('data-go="recv" data-f="cal"', "Due this month", fmM(sum(dm, outR)), `${dm.length} instalment${dm.length === 1 ? "" : "s"} still to collect`); })()}
     ${tile('data-go="tax" data-f="upcoming"', "Tax due · 30 days", fmM(sum(t30, t => N(t.amount))), `${t30.length} item${t30.length===1?"":"s"}${tLate.length ? " · " + red(tLate.length + " overdue") : ""}`, spark(taxPaid, { w:200, h:34, bars:true, color:"var(--warn)" }) + `<div class="kx">Paid, last 6 months</div>`, tLate.length ? "bad" : "")}
     ${tile(`data-act="gosrchvat" data-m="${vm}"`, `VAT payable · ${MON[+vm.slice(5)-1]}`, vt ? fmM(Math.max(0, vt.net)) : "–", vt ? (vit && vit.status === "Paid" ? `<span class="pos">Paid</span>` : `Due 20 ${MON[+mNext(vm).slice(5)-1]} · SSCL ${fmM(vt.sscl)}`) : "No workings yet")}
     ${tile('data-go="pay" data-csub2="analysis"', "Forecast profit", fmM(prof), sales ? `${(prof/sales*100).toFixed(1)}% of sales value · ${F.length} project${F.length===1?"":"s"}` : "Add project budgets")}
@@ -2435,7 +2417,6 @@ function homeAlerts(){
   if(low && low.close < 0) A.push({ g:"urgent", sev:"bad", t:`Cash goes negative in ${low.label}`, d:`Projected closing balance LKR ${fm(low.close)}`, go:"cash", acts:[act("Cash outlook",'data-go="cash"',1)] });
   if(over.length) A.push({ g:"urgent", sev:"bad", t:`${over.length} project${over.length>1?"s":""} forecast over budget`, d:over.map(f => `${f.name} by ${fmM(-f.var)}`).join(" · "), go:"pay", acts:[act("Budget analysis",'data-go="pay" data-csub2="analysis"',1)] });
   if(loanDue.length) A.push({ g:"week", sev:"warn", t:`Loan payment due ${fdate(loanDue[0][1].date)}`, d:`${loanDue[0][0].name}: LKR ${fm(loanDue[0][1].payment)}`, go:"reports", f:"loans", acts:[act("Loans",'data-go="reports" data-f="loans"',1)] });
-  if(pSoon.length) A.push({ g:"week", sev:"warn", t:`${pSoon.length} supplier payment${pSoon.length>1?"s":""} due within 14 days`, d:`LKR ${fm(sum(pSoon,outP))}`, go:"pay", f:"open", acts:[act("Open bills",'data-go="pay" data-f="open"',1)] });
   if(tNext.length) A.push({ g:"week", sev:"warn", t:`Next tax deadline: ${tNext[0].item}`, d:`${fdate(tNext[0].dueDate)}${N(tNext[0].amount) ? " · LKR " + fm(N(tNext[0].amount)) : ""}${tNext.length>1?` · ${tNext.length-1} more in the next 30 days`:""}`, go:"tax", f:"upcoming",
       acts:[act("Open",`data-edit="tax:${esc(tNext[0].id)}"`,1), act("All tax items",'data-go="tax" data-f="upcoming"')] });
   if(stale.length) A.push({ g:"house", sev:"warn", t:`${stale.length} bank balance${stale.length>1?"s":""} not updated in over a week`, d:stale.slice(0,4).map(b=>b.name).join(" · "), go:"cash",
@@ -2802,7 +2783,7 @@ function repPack(){
   if(!ui.packM) ui.packM = mPrev(T.slice(0,7));
   const m = ui.packM;
   return `<div class="spread noprint" style="align-items:center"><button class="btn small" data-act="packm" data-m="${mPrev(m)}" aria-label="Previous month">‹</button><h3 style="margin:0">Monthly pack · ${mName(m)}</h3><button class="btn small" data-act="packm" data-m="${mNext(m)}" aria-label="Next month">›</button></div>
-    <div class="row noprint">${dl ? `<button class="btn primary" data-act="packx" data-k="pdf">Download PDF</button><button class="btn primary" data-act="packx" data-k="xlsx">Download Excel</button>` : ""}<button class="btn" data-act="packprint">Print</button>${dl ? `<button class="btn" data-act="packdl">Download as web page</button>` : ""}<span class="note">PDF and Excel give the whole pack in one file: headlines, every section and the open queries.</span></div>
+    <div class="row noprint">${dl ? `<button class="btn primary" data-act="packx" data-k="pdf">Download PDF</button><button class="btn primary" data-act="packx" data-k="xlsx">Download Excel</button>` : ""}<button class="btn" data-act="packprint">Print</button><span class="note">PDF and Excel give the whole pack in one file: headlines, every section and the open queries.</span></div>
     <style>${PACK_CSS}</style>${packHTML(m)}`;
 }
 const BODY_OPEN = "<" + "body>", BODY_CLOSE = "</" + "body>";
@@ -2817,12 +2798,14 @@ function plSum(rows){
   const s = {revenue:0,cos:0,admin:0,selling:0,finance:0,other:0,tax:0}; rows.forEach(r => Object.keys(s).forEach(k => s[k] += N(r[k])));
   s.gp = s.revenue - s.cos; s.op = s.gp - s.admin - s.selling; s.pbt = s.op - s.finance + s.other; s.pat = s.pbt - s.tax; return s;
 }
-const REPS = [["pack","Monthly pack"],["plan","What-if planner"],["pl","Income statement"],["bs","Balance sheet"],["proj","Projects"],["loans","Loans"],["fc","Forecasts"],["close","Month-end"]];
+const REPS = [["pack","Monthly pack"],["plan","What-if planner"],["annual","Annual accounts"],["loans","Loans"],["fc","Feasibility"],["close","Month-end"]];
+function repAnnual(){ return `<h3 class="ann-h">Income statement</h3>${repPL()}<h3 class="ann-h">Financial position</h3>${repBS()}`; }
 function repHead(){
   return `${exampleBanner()}<h2>Reports</h2><div class="seg" role="group" aria-label="Report">${REPS.map(([k,l])=>`<button data-rep="${k}" aria-pressed="${ui.rep===k}">${l}</button>`).join("")}</div>`;
 }
 function viewReports(){
-  return repHead() + ({pl:repPL, bs:repBS, proj:repProj, loans:repLoans, fc:() => viewForecasts().replace("<h2>Forecasts</h2>",""), close:repClose, pack:repPack, plan:viewPlan}[ui.rep] || repPL)();
+  if(["pl","bs"].includes(ui.rep)) ui.rep = "annual"; if(ui.rep === "proj"){ ui.view = "pay"; ui.cSub = "budget"; return viewCosts(); }
+  return repHead() + ({annual:repAnnual, loans:repLoans, fc:() => viewForecasts().replace("<h2>Forecasts</h2>",""), close:repClose, pack:repPack, plan:viewPlan}[ui.rep] || repPack)();
 }
 function repPL(){
   const rows = D.pl.filter(r => r.month).slice().sort((a,b)=>a.month.localeCompare(b.month));
@@ -3128,7 +3111,7 @@ function viewFFS(){
 }
 function viewForecasts(){
   const sec = ui.fsec === "ffs" ? "ffs" : "p65";
-  return `<h2>Forecasts</h2><div class="seg" role="group" aria-label="Forecast type">${[["p65","New project: 65 St Lawrence"],["ffs","Forecast FS 2026/27"]].map(([k,l])=>`<button data-fsec="${k}" aria-pressed="${k===sec}">${l}</button>`).join("")}</div>${sec==="ffs"?viewFFS():viewP65()}`;
+  return `<h2>Forecasts</h2><div class="seg" role="group" aria-label="Feasibility">${[["p65","New project: 65 St Lawrence"],["ffs","Forecast FS 2026/27"]].map(([k,l])=>`<button data-fsec="${k}" aria-pressed="${k===sec}">${l}</button>`).join("")}</div>${sec==="ffs"?viewFFS():viewP65()}`;
 }
 
 
@@ -3352,10 +3335,10 @@ function viewBudget(){
 }
 
 function viewCosts(){
-  const sub = ["budget","analysis"].includes(ui.cSub) ? ui.cSub : "pay";
-  const seg = subSeg("csub", sub, [["pay","Supplier bills"],["budget","Cost budgets"],["analysis","Budget analysis"]]);
+  const sub = ui.cSub === "analysis" ? "analysis" : "budget";
+  const seg = subSeg("csub", sub, [["budget","Cost budgets"],["analysis","Budget analysis"]]);
   if(sub === "analysis") return `${exampleBanner()}<h2>Budget analysis</h2>${seg}${viewBudget()}`;
-  return sub === "budget" ? `${exampleBanner()}<h2>Cost budgets</h2>${seg}${repProj()}` : seg + viewPay();
+  return `${exampleBanner()}<h2>Cost budgets</h2>${seg}${repProj()}`;
 }
 
 /* ---------- month-end close and lock ---------- */
@@ -3585,7 +3568,7 @@ function render(){
 }
 function go(v, f){
   if(v === "p65"){ v = "reports"; if(f) ui.fsec = f; f = "fc"; }
-  ui.view = v; if(f){ if(v==="recv"){ ui.recvF=f; ui.sSub="recv"; } if(v==="pay"){ ui.payF=f; ui.cSub="pay"; } if(v==="tax") ui.taxF=f; if(v==="reports"){ ui.rep=f; ui.proj=null; } }
+  ui.view = v; if(f){ if(v==="recv"){ ui.recvF=f; ui.sSub="recv"; } if(v==="recv" && f==="cal"){ ui.sSub="cal"; ui.calM=null; ui.calD=null; } if(v==="tax") ui.taxF=f; if(v==="reports"){ ui.rep=f; ui.proj=null; } }
   if(v === "reports" && ui.rep === "proj"){ /* projects report stays under Reports */ }
   ls.set("nx-view", v); render(); window.scrollTo(0,0);
 }
