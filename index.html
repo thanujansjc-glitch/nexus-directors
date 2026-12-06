@@ -1818,6 +1818,22 @@ function d3Act(a, v){
   if(a === "reset"){ d3Frame(true); D3.auto = true; render(); return; }
   if(a === "auto"){ D3.auto = !D3.auto; const b = document.querySelector('[data-d3="auto"]'); if(b) b.textContent = D3.auto ? "Pause turning" : "Turn slowly"; return; }
 }
+/* ---------- storage meter ---------- */
+const STORE = { maxDocs: 25000, maxBytes: 100e6, assets: null, asked: false };
+function storeUse(){
+  const arrs = Object.values(D).filter(Array.isArray), docs = arrs.reduce((a, x) => a + x.length, 0) + 10;
+  let bytes = 0; try{ bytes = JSON.stringify(D).length; }catch(e){}
+  if(!STORE.asked && assetsNS && assetsNS.list){ STORE.asked = true; assetsNS.list().then(r => { STORE.assets = r && r.usage; if(ui.view === "reports" && ui.rep === "close") softRender(); }).catch(() => {}); }
+  const a = STORE.assets, rows = [["Records", docs, STORE.maxDocs, fm(docs) + " of " + fm(STORE.maxDocs)], ["Database size", bytes, STORE.maxBytes, (bytes / 1e6).toFixed(1) + " MB of 100 MB"]];
+  if(a && a.maxBytes) rows.push(["Phone scans (storage)", a.bytes, a.maxBytes, (a.bytes / 1048576).toFixed(0) + " MB of " + (a.maxBytes / 1073741824).toFixed(0) + " GB"], ["Phone scans (files)", a.files, a.maxFiles, fm(a.files) + " of " + fm(a.maxFiles)]);
+  return rows.map(([l, v, m, t]) => ({ l, pc: m ? v / m * 100 : 0, t }));
+}
+function storeCard(){
+  const R = storeUse(), hi = Math.max(...R.map(r => r.pc));
+  return `<section class="card stack"><div class="spread"><h3>Storage used</h3><span class="note">${hi >= 70 ? '<b class="neg">Getting full – archive old records</b>' : "Plenty of room"}</span></div>
+    ${R.map(r => `<div><div class="spread"><span>${r.l}</span><span class="note">${r.t} · ${r.pc < 1 ? "<1" : r.pc.toFixed(0)}%</span></div><div class="prog ${r.pc >= 85 ? "bad" : r.pc >= 70 ? "warn" : ""}"><span style="width:${Math.max(1, Math.min(100, r.pc)).toFixed(1)}%"></span></div></div>`).join("")}
+    <p class="note" style="margin:0">A full backup of all the app's data is saved to Google Drive on the 1st of every month (folder “Nexus Finance Desk – Backups”).</p></section>`;
+}
 /* ---------- what-if cash planner ---------- */
 function planBase(){
   const cur = T.slice(0, 7), proj = n => D.projects.find(p => p.name === n) || {};
@@ -2419,6 +2435,7 @@ function homeAlerts(){
   if(loanDue.length) A.push({ g:"week", sev:"warn", t:`Loan payment due ${fdate(loanDue[0][1].date)}`, d:`${loanDue[0][0].name}: LKR ${fm(loanDue[0][1].payment)}`, go:"reports", f:"loans", acts:[act("Loans",'data-go="reports" data-f="loans"',1)] });
   if(tNext.length) A.push({ g:"week", sev:"warn", t:`Next tax deadline: ${tNext[0].item}`, d:`${fdate(tNext[0].dueDate)}${N(tNext[0].amount) ? " · LKR " + fm(N(tNext[0].amount)) : ""}${tNext.length>1?` · ${tNext.length-1} more in the next 30 days`:""}`, go:"tax", f:"upcoming",
       acts:[act("Open",`data-edit="tax:${esc(tNext[0].id)}"`,1), act("All tax items",'data-go="tax" data-f="upcoming"')] });
+  { const hi = storeUse().filter(r => r.pc >= 70); if(hi.length) A.push({ g:"house", sev: hi.some(r => r.pc >= 85) ? "bad" : "warn", t:`App storage ${Math.max(...hi.map(r => r.pc)).toFixed(0)}% full`, d: hi.map(r => r.l + " " + r.t).join(" · "), acts:[act("Storage",'data-go="reports" data-f="close"')] }); }
   if(stale.length) A.push({ g:"house", sev:"warn", t:`${stale.length} bank balance${stale.length>1?"s":""} not updated in over a week`, d:stale.slice(0,4).map(b=>b.name).join(" · "), go:"cash",
       acts:[ ...(w && assetsNS ? [act("Photograph statement",'data-act="scanbank"',1)] : []), act("Cash & banks",'data-go="cash"')] });
   { const pm = mPrev(T.slice(0,7)); if(Number(T.slice(8,10)) >= 10 && D.periods && loadedPeriods && !isClosed(pm) && D.banks.length) A.push({ g:"house", sev:"warn", t:`${mName(pm)} not closed yet`, d:"Work through the month-end checklist and close the month", go:"reports", f:"close", acts:[act("Open month-end",'data-go="reports" data-f="close"',1), act("Monthly pack",'data-go="reports" data-f="pack"')] }); }
@@ -3468,7 +3485,7 @@ function closeMonths(){
 function repClose(){
   if(ui.cm) return closeDetail(ui.cm);
   const ms = closeMonths();
-  return `<p class="note" style="margin:0">Work through the checklist for each month, then close it. A closed month is locked: its income statement, balance sheet, bank balances, tax filings and the instalments and bills due in it can't be changed until someone reopens it.</p>
+  return `${storeCard()}<p class="note" style="margin:0">Work through the checklist for each month, then close it. A closed month is locked: its income statement, balance sheet, bank balances, tax filings and the instalments and bills due in it can't be changed until someone reopens it.</p>
   <div class="list">${ms.map(m => { const st = checkState(m), cl = st.per.status === "Closed";
     return `<button class="item" data-cm="${m}"><div><div class="t">${mName(m)}</div><div class="d">${cl ? `Closed ${st.per.closedAt ? fdate(st.per.closedAt.slice(0,10)) : ""}` : `${st.done} of ${st.items.length} checks done`}${((st.per.queries||[]).filter(q=>!q.done).length) ? ` · ${(st.per.queries||[]).filter(q=>!q.done).length} open quer${(st.per.queries||[]).filter(q=>!q.done).length>1?"ies":"y"}` : ""}</div></div><div class="amt">${cl ? chip("Closed","good") : m === T.slice(0,7) ? chip("Current") : chip("Open","warn")}</div></button>`; }).join("")}</div>`;
 }
