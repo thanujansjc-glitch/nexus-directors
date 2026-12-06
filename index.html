@@ -459,6 +459,8 @@ table.crx tfoot td{position:sticky;bottom:0;background:#D9E1F2;font-weight:700;b
 .d3k{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 .d3f{margin-top:8px}
 @media (max-width:640px){.d3info{position:static;width:auto;margin:8px;box-shadow:none}#d3c{height:58vh}}
+.stmtc a.btn{text-decoration:none;color:var(--fg)}
+.stmtc select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--fg);font:inherit}
 /* grouped alerts */
 .agrp{display:flex;flex-direction:column;gap:6px}.agrp+.agrp{margin-top:8px}
 .alink{all:unset;cursor:pointer;display:block}.alink:focus-visible{outline:2px solid var(--accent);border-radius:6px}
@@ -1235,6 +1237,7 @@ function viewRecv(){
   <h2>Customer receivables</h2>
   ${agingCard(D.recv, outR, "Outstanding from buyers")}
   ${projs.length > 1 ? `<section class="card"><h3>By project</h3><div class="stmt one" style="margin-top:6px">${projs.map(p=>`<div><span>${esc(p)}</span><b>${fm(sum(open.filter(r=>r.project===p),outR))}</b></div>`).join("")}</div></section>` : ""}
+  ${stmtCard()}
   <p class="note" style="margin:0">Booking a unit under Sales → Units creates its instalments here automatically.</p>
   ${allProjs.length > 1 ? `<div class="seg" role="group" aria-label="Project">${[["all","All projects"]].concat(allProjs.map(p=>[p,p])).map(([k,l])=>`<button data-rp="${esc(k)}" aria-pressed="${(ui.recvP||"all")===k}">${esc(l)}</button>`).join("")}</div>` : ""}
   <div class="seg" role="group" aria-label="Filter">${[["open","Open"],["overdue","Overdue"],["soon","Due ≤30 days"],["tbc","Date TBC"],["paid","Received"],["all","All"]].map(([k,l])=>`<button data-rf="${k}" aria-pressed="${f===k}">${l}</button>`).join("")}</div>
@@ -1811,6 +1814,51 @@ function d3Act(a, v){
   if(a === "focus"){ D3.focus = v; D3.sel = null; D3.selPick = null; d3Frame(false); D3.reframe = D3.mode + D3.focus; render(); return; }
   if(a === "reset"){ d3Frame(true); D3.auto = true; render(); return; }
   if(a === "auto"){ D3.auto = !D3.auto; const b = document.querySelector('[data-d3="auto"]'); if(b) b.textContent = D3.auto ? "Pause turning" : "Turn slowly"; return; }
+}
+/* ---------- customer statements: PDF + WhatsApp reminder ---------- */
+function stmtAccounts(){
+  const m = {}; D.recv.filter(r => !r.example && r.customer).forEach(r => { const k = `${r.project}|${r.unit}`; (m[k] = m[k] || { key: k, project: r.project, unit: r.unit, customers: new Set(), rows: [] }).rows.push(r); m[k].customers.add(r.customer); });
+  return Object.values(m).map(a => { const tot = sum(a.rows, r => N(r.amount)), rec = sum(a.rows, r => N(r.received)), od = a.rows.filter(r => r.dueDate && r.dueDate < T && outR(r) > 0.5);
+    const nx = a.rows.filter(r => r.dueDate && r.dueDate >= T && outR(r) > 0.5).sort((x, y) => x.dueDate.localeCompare(y.dueDate))[0];
+    return Object.assign(a, { customer: [...a.customers][0], tot, rec, bal: tot - rec, over: sum(od, outR), oldest: od.map(r => r.dueDate).sort()[0], next: nx }); })
+    .sort((a, b) => String(a.project).localeCompare(String(b.project)) || String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true }));
+}
+function stmtMsg(a){
+  const L = [`Dear ${a.customer},`, "", `This is a friendly reminder from Nexus Property Developers (Pvt) Ltd about your apartment at ${a.project}, unit ${a.unit}.`, ""];
+  if(a.over > 0.5) L.push(`Overdue: LKR ${fm(a.over)} (due since ${fdate(a.oldest)})`);
+  if(a.next) L.push(`Next instalment: LKR ${fm(outR(a.next))} due on ${fdate(a.next.dueDate)}`);
+  L.push(`Total balance on your account: LKR ${fm(a.bal)}`, "", a.over > 0.5 ? "We would be grateful if you could settle the overdue amount at your earliest convenience. If you have already paid, please send us the receipt and we will update your account." : "If you have any questions about your account, please let us know.", "", "Thank you,", "Nexus Property Developers (Pvt) Ltd");
+  return L.join("\n");
+}
+function stmtCard(){
+  const acs = stmtAccounts(); if(!acs.length) return "";
+  const a = acs.find(x => x.key === ui.stmtKey) || acs.find(x => x.over > 0.5) || acs[0]; ui.stmtKey = a.key;
+  const opt = x => `<option value="${esc(x.key)}" ${x.key === a.key ? "selected" : ""}>${esc(x.project)} ${esc(x.unit)} · ${esc(x.customer)}${x.over > 0.5 ? " · overdue" : x.bal <= 0.5 ? " · fully paid" : ""}</option>`;
+  return `<section class="card stack stmtc"><div class="spread"><h3>Customer statement</h3><span class="note">PDF statement and payment reminder</span></div>
+    <select id="stmtsel" aria-label="Customer">${acs.map(opt).join("")}</select>
+    <div class="stmt one"><div><span>Contract value</span><b>${fm(a.tot)}</b></div><div><span>Received</span><b>${fm(a.rec)}</b></div><div><span>Balance</span><b>${fm(a.bal)}</b></div>${a.over > 0.5 ? `<div><span>Overdue since ${fdate(a.oldest)}</span><b class="neg">${fm(a.over)}</b></div>` : ""}${a.next ? `<div><span>Next due ${fdate(a.next.dueDate)}</span><b>${fm(outR(a.next))}</b></div>` : ""}</div>
+    <div class="row">${dl ? `<button class="btn small primary" type="button" data-act="stmtpdf">Download statement (PDF)</button>` : ""}<a class="btn small" href="https://wa.me/?text=${encodeURIComponent(stmtMsg(a))}" target="_blank" rel="noopener">WhatsApp reminder</a><button class="btn small" type="button" data-act="stmtcopy">Copy message</button></div></section>`;
+}
+function stmtPDF(a){
+  const INK = "0.11 0.13 0.15", RED = "0.78 0.2 0.2", GRN = "0.18 0.5 0.28";
+  const c = (t, o) => Object.assign({ t: String(t), led: [], right: false, bold: false, span: 1, color: INK, indent: false }, o || {});
+  const r = (t, o) => c(t, Object.assign({ right: true }, o || {}));
+  const rows = a.rows.slice().sort((x, y) => (x.dueDate || "9999").localeCompare(y.dueDate || "9999"));
+  const st = x => outR(x) <= 0.5 ? ["Paid", GRN] : N(x.received) > 0.5 ? (x.dueDate && x.dueDate < T ? ["Part paid · overdue", RED] : ["Part paid", INK]) : x.dueDate && x.dueDate < T ? ["Overdue", RED] : x.dueDate ? ["Due", INK] : ["Date to be confirmed", INK];
+  const sched = { k: "table", head: [c("Instalment"), r("Due date"), r("Amount"), r("Received"), r("Balance"), r("Status")],
+    rows: rows.map(x => { const [s, col] = st(x); return [c(x.ref || "Instalment"), r(x.dueDate ? fdate(x.dueDate) : "–"), r(fm(N(x.amount))), r(N(x.received) ? fm(N(x.received)) : "–"), r(outR(x) > 0.5 ? fm(outR(x)) : "–"), r(s, { color: col, bold: col === RED })]; }),
+    foot: [[c("Total", { bold: true }), r(""), r(fm(a.tot), { bold: true }), r(fm(a.rec), { bold: true }), r(fm(a.bal), { bold: true }), r("")]] };
+  const rc = []; const seen = new Set(); rows.forEach(x => (x.receipts || []).forEach(p => { const k = (p.no || "") + "|" + p.date + "|" + p.amount; if(seen.has(k)) return; seen.add(k); rc.push(p); }));
+  rc.sort((x, y) => String(x.date).localeCompare(String(y.date)));
+  const blocks = [{ k: "cover", org: "Nexus Property Developers (Pvt) Ltd", title: "Statement of account", sub: `${a.customer} · ${a.project}, unit ${a.unit} · as at ${fdate(T)} · amounts in LKR` },
+    { k: "kpis", items: [["Contract value", fm(a.tot)], ["Received to date", fm(a.rec)], ["Balance", fm(a.bal)], ["Overdue", a.over > 0.5 ? fm(a.over) : "None"]] },
+    { k: "h2", t: "Payment schedule" }, sched];
+  if(rc.length) blocks.push({ k: "h2", t: "Payments received" }, { k: "table", head: [c("Date"), c("Receipt no."), r("Amount")], rows: rc.map(p => [c(p.date ? fdate(p.date) : "–"), c(p.no || "–"), r(fm(N(p.amount)))]), foot: [[c("Total received", { bold: true }), c(""), r(fm(sum(rc, p => N(p.amount))), { bold: true })]] });
+  if(a.over > 0.5) blocks.push({ k: "p", t: `An amount of LKR ${fm(a.over)} is overdue (the oldest instalment fell due on ${fdate(a.oldest)}). We would be grateful if you could settle it at your earliest convenience.` });
+  if(a.next) blocks.push({ k: "p", t: `Your next instalment of LKR ${fm(outR(a.next))} is due on ${fdate(a.next.dueDate)}.` });
+  blocks.push({ k: "p", t: "If you have made a payment that is not shown here, please send us the receipt details and we will update your account.", grey: true },
+    { k: "foot", t: `Prepared on ${fdate(T)} from the records of Nexus Property Developers (Pvt) Ltd.`, grey: true });
+  return packPDF(blocks, `Statement of account · ${a.customer} · ${a.project} ${a.unit}`);
 }
 /* ---------- monthly pack as a report: PDF and Excel laid out like the pack on screen ---------- */
 function packModel(pk){
@@ -3811,6 +3859,8 @@ document.addEventListener("click", e => {
     case "packm": ui.packM = t.dataset.m; render(); return;
     case "packprint": try{ window.print(); }catch(e){ toast("Printing isn't available here. Use Download instead."); } return;
     case "packdl": packDownload(); return;
+    case "stmtpdf": { const a = stmtAccounts().find(x => x.key === ui.stmtKey); if(!a || !dl) return; (async () => { try{ await dl.save({ filename: `Statement - ${a.customer} - ${a.project} ${a.unit} - ${fdate(T)}.pdf`.replace(/[\\/:*?"<>|]/g, "-"), data: stmtPDF(a) }); }catch(e){ if(!(e && e.code === "declined")){ console.error(e); toast("Couldn't prepare the statement."); } } })(); return; }
+    case "stmtcopy": { const a = stmtAccounts().find(x => x.key === ui.stmtKey); if(!a) return; try{ navigator.clipboard.writeText(stmtMsg(a)).then(() => toast("Message copied"), () => toast("Couldn't copy – use WhatsApp reminder")); }catch(e){ toast("Couldn't copy – use WhatsApp reminder"); } return; }
     case "packx": { const pk = document.querySelector("#view .pack"); if(!pk || !dl) return; const bl = packModel(pk), nm = `Nexus monthly pack - ${mName(ui.packM)}`;
       (async () => { try{ await dl.save({ filename: nm + (t.dataset.k === "pdf" ? ".pdf" : ".xlsx"), data: t.dataset.k === "pdf" ? packPDF(bl, `Monthly management pack \u00b7 ${mName(ui.packM)}`) : packXLSX(bl, nm) }); }catch(e){ if(!(e && e.code === "declined")){ console.error(e); toast("Couldn't prepare the file."); } } })(); return; }
     case "layout": setLayoutMode(layoutNow() === "wide" ? "mobile" : "wide"); render(); return;
@@ -3857,6 +3907,7 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("change", e => {
   if(e.target.id === "scan-cam" || e.target.id === "scan-pick"){ const fs = [...e.target.files]; e.target.value = ""; scanAdd(fs); return; }
+  if(e.target.id === "stmtsel"){ ui.stmtKey = e.target.value; render(); return; }
   if(e.target.id === "scankind"){ scanUI.kind = e.target.value; return; }
   if(e.target.dataset && e.target.dataset.act === "reca"){ ui.recA = e.target.value; render(); return; }
   if(e.target.id === "imp-file" && e.target.files[0]){ handleFile(e.target.files[0]); e.target.value = ""; }
