@@ -483,6 +483,8 @@ i.over{background:var(--bad)}i.due{background:var(--warn)}i.paid{background:var(
 #planout{min-width:0}#planout .kpis{margin-top:0}
 @media (max-width:820px){.plan-g{grid-template-columns:1fr}}
 .ann-h{margin:18px 0 8px}
+.ret-n{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:start}.ret-n .chip{margin-top:1px}
+.ret-t td,.ret-t th{text-align:left}.ret-t .r{text-align:right}.ret-t td .note{font-size:11.5px}
 /* grouped alerts */
 .agrp{display:flex;flex-direction:column;gap:6px}.agrp+.agrp{margin-top:8px}
 .alink{all:unset;cursor:pointer;display:block}.alink:focus-visible{outline:2px solid var(--accent);border-radius:6px}
@@ -1277,8 +1279,8 @@ function taxStatusChip(t){
   return chip(t.status || "To do");
 }
 function viewTax(){
-  const sub = ui.tSub === "vat" ? "vat" : "dl";
-  return `${exampleBanner()}<h2>Tax compliance</h2>${subSeg("tsub", sub, [["dl","Deadlines"],["vat","VAT workings"]])}` + (sub === "vat" ? viewVat() : viewTaxDeadlines());
+  const sub = ["vat","ret"].includes(ui.tSub) ? ui.tSub : "dl";
+  return `${exampleBanner()}<h2>Tax compliance</h2>${subSeg("tsub", sub, [["dl","Deadlines"],["vat","VAT workings"],["ret","VAT & SSCL returns"]])}` + (sub === "vat" ? viewVat() : sub === "ret" ? viewReturns() : viewTaxDeadlines());
 }
 function viewTaxDeadlines(){
   const f = ui.taxF;
@@ -1914,6 +1916,76 @@ function viewPlan(){
     <div id="planout">${planOut()}</div></div>`;
 }
 let planViewFmt = {};
+/* ---------- quarterly VAT and SSCL returns ---------- */
+function viewReturns(){
+  const qs = []; { let m = T.slice(0, 7); for(let i = 0; i < 6; i++){ const q = QTR(m); if(!qs.some(x => x[0] === q[0])) qs.push(q); m = mPrev(q[0]); } }
+  const def = qs.find(q => q[2] < T.slice(0, 7) || q.includes(T.slice(0, 7))) || qs[0];
+  const Q = qs.find(q => q[0] === ui.retQ) || def; ui.retQ = Q[0];
+  const qn = `${MON[+Q[0].slice(5) - 1]}–${MON[+Q[2].slice(5) - 1]} ${Q[2].slice(0, 4)}`, end = Q[2], nx = mNext(end);
+  const ld = m => new Date(+m.slice(0, 4), +m.slice(5), 0).getDate();
+  const vatDue = `${nx}-${String(ld(nx)).padStart(2, "0")}`, ssclDue = `${nx}-20`;
+  const M = Q.map(m => { const v = vatDoc(m), t = vatTotals(v), inl = (v && v.in) || [], loc = inl.filter(l => !l.imp), imp = inl.filter(l => l.imp);
+    const vi = vatTaxItem(m, "VAT"), si = vatTaxItem(m, "SSCL");
+    return { m, v, t, nOut: ((v && v.out) || []).length, locV: sum(loc, l => N(l.value)), locT: sum(loc, l => N(l.vat)), nLoc: loc.length, impV: sum(imp, l => N(l.value)), impT: sum(imp, l => N(l.vat)), nImp: imp.length,
+      vPaid: vi && vi.status === "Paid" ? N(vi.amount) : 0, vSt: vi ? vi.status : "–", sPaid: si && si.status === "Paid" ? N(si.amount) : 0, sSt: si ? si.status : "–" }; });
+  const S = k => r2(sum(M, x => typeof k === "function" ? k(x) : x[k]));
+  const outV = S(x => x.t.value), outT = S(x => x.t.vat), land = S(x => x.t.land), gross = S(x => x.t.gross), inT = S(x => x.locT + x.impT), net = r2(outT - inT), vPaid = S("vPaid");
+  const sscl = S(x => x.t.sscl), sPaid = S("sPaid");
+  const missing = Q.filter(m => !vatDoc(m));
+  // checks
+  const chk = [];
+  { const early = []; Q.forEach(m => { const v = vatDoc(m); (v && v.in || []).forEach(l => { if(l.d && l.d.slice(0, 7) < Q[0]) early.push(l); }); });
+    if(early.length) chk.push(["warn", `${early.length} input invoice${early.length > 1 ? "s are" : " is"} dated before the quarter (VAT ${fm2(sum(early, l => N(l.vat)))}): ${early.map(l => `${l.s.replace(/\s*\(PVT\)\s*(LTD|LIMITED)|\s*PVT LTD|\s*PLC/gi, "")} ${fdate(l.d)}`).join(", ")} – check none was claimed in an earlier return.`]); }
+  Q.forEach(m => { const v = vatDoc(m); if(!v) return;
+    const nv = (v.in || []).filter(l => !l.imp && !l.vatNo).length; if(nv) chk.push(["warn", `${mName(m)}: ${nv} supplier invoice${nv > 1 ? "s have" : " has"} no supplier VAT number – needed for Schedule 02`]); });
+  M.forEach(x => { if(x.v && x.vSt === "Paid" && Math.abs(x.vPaid - Math.max(0, x.t.net)) > 1) chk.push(["bad", `${mName(x.m)}: VAT paid ${fm2(x.vPaid)} but workings give ${fm2(Math.max(0, x.t.net))}`]);
+    if(x.v && x.sSt === "Paid" && Math.abs(x.sPaid - x.t.sscl) > 1) chk.push(["bad", `${mName(x.m)}: SSCL paid ${fm2(x.sPaid)} but workings give ${fm2(x.t.sscl)}`]); });
+  const rItem = type => D.tax.find(t => t.taxType === type && /return/i.test(t.item || "") && /Oct|Jan|Apr|Jul/.test(t.item || "") && String(t.item).includes(Q[2].slice(0, 4)) && String(t.item).includes(MON[+Q[0].slice(5) - 1]));
+  const vr = rItem("VAT"), sr = rItem("SSCL");
+  if(sr && sr.dueDate && sr.dueDate !== ssclDue) chk.push(["warn", `The tax register has the SSCL return due ${fdate(sr.dueDate)}; the IRD tax calendar gives the 20th after the quarter (${fdate(ssclDue)}) – please confirm and correct the due date.`]);
+  if(missing.length) chk.push(["warn", `No VAT workings yet for ${missing.map(mName).join(", ")} – figures for ${missing.length > 1 ? "those months" : "that month"} are not included.`]);
+  const st = it => !it ? chip("Not in tax register", "warn") : it.status === "Filed" || it.status === "Paid" ? chip(`${it.status} ${it.doneDate ? fdate(it.doneDate) : ""}`, "good") : chip("To do", "warn");
+  const pc = (a, b) => b ? `${(a / b * 100).toFixed(1)}%` : "–";
+  const row = (l, v, cls, note) => `<tr class="${cls || ""}"><td>${l}${note ? `<div class="note">${note}</div>` : ""}</td><td class="r">${v}</td></tr>`;
+  return `<div class="spread"><div class="seg" role="group" aria-label="Quarter">${qs.slice(0, 4).reverse().map(q => `<button data-retq="${q[0]}" aria-pressed="${q[0] === Q[0]}">${MON[+q[0].slice(5) - 1]}–${MON[+q[2].slice(5) - 1]} ${q[2].slice(2, 4)}</button>`).join("")}</div></div>
+  <section class="kpis">
+    <div class="kpi"><div class="eyebrow">VAT return</div><div class="v">${fmM(net)}</div><div class="s">net VAT for ${qn} · due ${fdate(vatDue)}</div></div>
+    <div class="kpi"><div class="eyebrow">VAT still to pay</div><div class="v" style="color:${net - vPaid > 1 ? "var(--bad)" : "inherit"}">${fmM(net - vPaid)}</div><div class="s">after ${fmM(vPaid)} paid monthly</div></div>
+    <div class="kpi"><div class="eyebrow">SSCL return</div><div class="v">${fmM(sscl)}</div><div class="s">SSCL for ${qn} · due ${fdate(ssclDue)}</div></div>
+    <div class="kpi"><div class="eyebrow">SSCL still to pay</div><div class="v" style="color:${sscl - sPaid > 1 ? "var(--bad)" : "inherit"}">${fmM(sscl - sPaid)}</div><div class="s">after ${fmM(sPaid)} paid monthly</div></div>
+  </section>
+  ${chk.length ? `<section class="card stack"><h3>Before you file</h3>${chk.map(([s, t]) => `<div class="ret-n">${chip(s === "bad" ? "Check" : "Note", s)}<span>${esc(t)}</span></div>`).join("")}</section>` : ""}
+  <section class="card"><div class="spread"><h3>VAT return – ${qn}</h3>${st(vr)}</div>
+    <table class="qt ret-t"><thead><tr><th>Item</th><th class="r">LKR</th></tr></thead><tbody>
+      ${row("Total consideration received (apartment sales)", fm2(gross))}
+      ${row("Less: land value excluded", `(${fm2(land)})`, "", `${pc(land, gross)} of receipts`)}
+      ${row("Less: VAT and SSCL included in receipts", `(${fm2(r2(gross - land - outV))})`)}
+      ${row("<b>Value of standard-rated supplies (18%)</b>", `<b>${fm2(outV)}</b>`, "", "Schedule 01")}
+      ${row("<b>Output tax</b>", `<b>${fm2(outT)}</b>`)}
+      ${row("Input tax – local purchases", fm2(S("locT")), "", `Schedule 02 · ${S("nLoc")} invoices, value ${fm2(S("locV"))}`)}
+      ${row("Input tax – imports", fm2(S("impT")), "", `Schedule 03 · ${S("nImp")} CusDec${S("nImp") === 1 ? "" : "s"}, value ${fm2(S("impV"))}`)}
+      ${row("<b>Total input tax</b>", `<b>${fm2(inT)}</b>`)}
+      ${row("<b>Net VAT payable for the quarter</b>", `<b>${fm2(net)}</b>`)}
+      ${row("Less: VAT paid so far (monthly payments)", `(${fm2(vPaid)})`)}
+      ${row(`<b>${net - vPaid >= 0 ? "Still to pay for the quarter" : "Excess paid / refundable"}</b>`, `<b>${fm2(Math.abs(net - vPaid))}</b>`, "", net - vPaid >= 0 ? "Unpaid monthly payments (due the 20th of the following month) plus any balance with the return" : "")}
+    </tbody></table></section>
+  <section class="card"><h3>VAT by month</h3><div class="scroll"><table class="qt ret-t"><thead><tr><th>Month</th><th class="r">Receipts</th><th class="r">Taxable value</th><th class="r">Output VAT</th><th class="r">Input VAT</th><th class="r">Net VAT</th><th class="r">Paid</th><th>Payment</th></tr></thead><tbody>
+    ${M.map(x => `<tr><td>${mName(x.m)}${x.v ? "" : ' <span class="note">(no workings)</span>'}</td><td class="r">${fm2(x.t.gross)}</td><td class="r">${fm2(x.t.value)}</td><td class="r">${fm2(x.t.vat)}</td><td class="r">${fm2(x.locT + x.impT)}</td><td class="r">${fm2(r2(x.t.vat - x.locT - x.impT))}</td><td class="r">${x.vPaid ? fm2(x.vPaid) : "–"}</td><td>${x.vSt === "Paid" ? chip("Paid", "good") : chip(x.vSt, "warn")}</td></tr>`).join("")}
+    </tbody><tfoot><tr><td>Quarter</td><td class="r">${fm2(gross)}</td><td class="r">${fm2(outV)}</td><td class="r">${fm2(outT)}</td><td class="r">${fm2(inT)}</td><td class="r">${fm2(net)}</td><td class="r">${fm2(vPaid)}</td><td></td></tr></tfoot></table></div></section>
+  <section class="card"><div class="spread"><h3>SSCL return – ${qn}</h3>${st(sr)}</div>
+    <div class="scroll"><table class="qt ret-t"><thead><tr><th>Month</th><th class="r">Gross receipts</th><th class="r">Land excluded</th><th class="r">Liable turnover</th><th class="r">SSCL 2.5%</th><th class="r">Paid</th><th>Payment</th></tr></thead><tbody>
+    ${M.map(x => `<tr><td>${mName(x.m)}</td><td class="r">${fm2(x.t.gross)}</td><td class="r">${fm2(x.t.land)}</td><td class="r">${fm2(x.t.value)}</td><td class="r">${fm2(x.t.sscl)}</td><td class="r">${x.sPaid ? fm2(x.sPaid) : "–"}</td><td>${x.sSt === "Paid" ? chip("Paid", "good") : chip(x.sSt, "warn")}</td></tr>`).join("")}
+    </tbody><tfoot><tr><td>Quarter</td><td class="r">${fm2(gross)}</td><td class="r">${fm2(land)}</td><td class="r">${fm2(outV)}</td><td class="r">${fm2(sscl)}</td><td class="r">${fm2(sPaid)}</td><td></td></tr></tfoot></table></div>
+    <p class="note">${sscl - sPaid >= 0 ? "Still to pay for the quarter (unpaid monthly payments plus any balance)" : "Excess paid"}: <b>${fm2(Math.abs(r2(sscl - sPaid)))}</b>. Liable turnover is the value of supplies after the land exclusion, as used for SSCL in the VAT workings.</p></section>
+  <section class="card"><h3>Schedules for RAMIS</h3>
+    <div class="scroll"><table class="qt ret-t"><thead><tr><th>Schedule</th><th class="r">Lines</th><th class="r">Value</th><th class="r">Tax</th></tr></thead><tbody>
+      <tr><td>Schedule 01 – Output tax</td><td class="r">${S("nOut")}</td><td class="r">${fm2(outV)}</td><td class="r">${fm2(outT)}</td></tr>
+      <tr><td>Schedule 02 – Input tax, local purchases</td><td class="r">${S("nLoc")}</td><td class="r">${fm2(S("locV"))}</td><td class="r">${fm2(S("locT"))}</td></tr>
+      <tr><td>Schedule 03 – Input tax, imports</td><td class="r">${S("nImp")}</td><td class="r">${fm2(S("impV"))}</td><td class="r">${fm2(S("impT"))}</td></tr>
+    </tbody></table></div>
+    <p class="note">The upload files in the exact IRD format (file name, sheet name and columns) will be added here once the IRD templates are loaded. Until then the line details are in VAT workings for each month.</p></section>
+  <p class="note">Draft figures from the VAT workings and the tax register. The treatment of the land portion and of buyers without a TIN should be confirmed with the tax adviser before filing.</p>`;
+}
 /* ---------- collections calendar ---------- */
 function calStatus(r){ return outR(r) <= 0.5 ? "paid" : r.dueDate < T ? "over" : "due"; }
 function viewCal(){
@@ -3960,6 +4032,7 @@ document.addEventListener("click", e => {
   if(d.units){ ui.view = "recv"; ui.sSub = "units"; ui.uProj = d.units; ui.proj = null; ls.set("nx-view","recv"); render(); window.scrollTo(0,0); return; }
   if(d.u65){ if(!db){ toast("Data isn't connected in this view"); return; } const b = (D.book65||[]).find(x => x.unit === d.u65 && x.status !== "Cancelled"); if(b) openForm("book65", b.id); else if(canWrite) openForm("book65", null, { unit: d.u65 }); else toast(d.u65 + " is available"); return; }
   if(d.bf){ ui.bF = d.bf; render(); return; }
+  if(d.retq){ ui.retQ = d.retq; render(); return; }
   if(d.calm !== undefined && d.calm){ ui.calM = d.calm; ui.calD = null; render(); return; }
   if(d.cald !== undefined){ ui.calD = d.cald || null; render(); return; }
   if(d.ssub){ ui.sSub = d.ssub; ui.proj = null; render(); window.scrollTo(0,0); return; }
