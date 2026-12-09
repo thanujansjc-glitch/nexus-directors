@@ -1916,6 +1916,39 @@ function viewPlan(){
     <div id="planout">${planOut()}</div></div>`;
 }
 let planViewFmt = {};
+/* ---------- IRD VAT schedule CSV files (format of the RAMIS upload samples) ---------- */
+const IRD = { tin: "114446548", buyerTin: "100902885",
+  h01: "Serial No,Invoice Date,Tax Invoice No,Purchaser's TIN,Name of the Purchaser,Description, Value of supply ,    VAT Amount    ",
+  h02: "Serial No,Invoice Date,Tax Invoice No,Supplier's TIN,Name of the Supplier,Description, Value of purchase , VAT Amount ,Disallowed VAT Amount" };
+const irdNorm = s => String(s || "").toUpperCase().replace(/\(PVT\)|PVT|PRIVATE|LIMITED|LTD|PLC|\.|,|&|-|\(|\)/g, " ").replace(/\s+/g, " ").trim();
+const irdTxt = s => String(s == null ? "" : s).replace(/[\r\n,"]+/g, " ").replace(/\s+/g, " ").trim();
+const irdNum = v => { const x = Math.round(N(v) * 100) / 100; return String(x); };
+const irdDate = d => d ? `${d.slice(5, 7)}/${d.slice(8, 10)}/${d.slice(0, 4)}` : "";
+const irdName = c => irdTxt(c).replace(/^(MR|MRS|MS|MISS|DR|REV)\.?\s+/i, "").toUpperCase();
+function irdDesc(s){ const n = irdNorm(s);
+  const M = [[/VALLIYA|INSEE|TOKYO CEMENT/, "CEMENT"], [/SAVOY PAINT|GNANAM PAINT|PAINT/, "PAINT"], [/TILE|CERAMIC/, "TILES AND BATHWARE"], [/CABLE/, "ELECTRICAL CABLES"], [/S LON|PVC|POLY/, "PVC PIPES AND FITTINGS"], [/STEEL/, "STEEL"],
+    [/ELECTRICAL|ENERGY|SINGER|ABANS|SYNERGY|D R INDUSTRIES|DAMRO/, "ELECTRICAL ITEMS AND EQUIPMENT"], [/CONTAINER|CLEARING|FORWARDING|TERMINAL|DELIVERY/, "TRANSPORT AND CLEARING"], [/FASTENER|HARDWARE|STORES|ENGINEERING|ROOFING/, "HARDWARE ITEMS"], [/WATER/, "WATER SYSTEMS"]];
+  for(const [re, d] of M) if(re.test(n)) return d; return "CONSTRUCTION MATERIALS"; }
+function irdFiles(Q, fileDate){
+  const tinOf = {}; (D.vat || []).forEach(v => (v.in || []).forEach(l => { if(l.vatNo){ const t = String(l.vatNo).split("-")[0].replace(/\D/g, ""); if(t.length >= 9) tinOf[irdNorm(l.s)] = t; } }));
+  const outs = [], ins = [], imps = [];
+  Q.forEach(m => { const v = vatDoc(m); if(!v) return; (v.out || []).forEach(l => outs.push(l)); (v.in || []).forEach(l => (l.imp ? imps : ins).push(l)); });
+  outs.sort((a, b) => String(a.d).localeCompare(String(b.d))); ins.sort((a, b) => String(a.d).localeCompare(String(b.d)));
+  const per = (() => { const y = Q[0].slice(2, 4), q = { "01": 1, "04": 2, "07": 3, "10": 4 }[Q[0].slice(5)]; return `${y}${q}0`; })();
+  const fd = fileDate || `${mNext(Q[2])}-${String(new Date(+mNext(Q[2]).slice(0, 4), +mNext(Q[2]).slice(5), 0).getDate() - 1).padStart(2, "0")}`;
+  const fn = n => `${IRD.tin}_VAT_SCHEDULE0${n}_${per}_${fd.replace(/-/g, "")}_ORIGINAL_V1.csv`;
+  const r01 = outs.map((l, i) => [i + 1, irdDate(l.d), irdTxt(/^\d+$/.test(String(l.ref)) ? l.ref : `${l.ref} ${l.unit}`).toUpperCase(), IRD.buyerTin, irdName(l.c), `UNIT ${String(l.unit).replace(".", "/")} - ${irdTxt(l.proj).toUpperCase()}`, irdNum(l.value), irdNum(l.vat)]);
+  const noTin = [];
+  const r02 = ins.map((l, i) => { const t = tinOf[irdNorm(l.s)] || ""; if(!t) noTin.push(l); return [i + 1, irdDate(l.d), irdTxt(l.ref), t, irdTxt(l.s).toUpperCase(), irdDesc(l.s), irdNum(l.value), irdNum(l.vat), "0"]; });
+  const csv = (h, rows) => [h].concat(rows.map(r => r.join(","))).join("\r\n") + "\r\n";
+  return { s01: { name: fn(1), csv: csv(IRD.h01, r01), n: r01.length, value: sum(outs, l => N(l.value)), vat: sum(outs, l => N(l.vat)) },
+    s02: { name: fn(2), csv: csv(IRD.h02, r02), n: r02.length, value: sum(ins, l => N(l.value)), vat: sum(ins, l => N(l.vat)) },
+    imps, noTin, sa: outs.filter(l => !/^\d+$/.test(String(l.ref))), per };
+}
+async function irdSave(which){
+  const Q = QTR(ui.retQ || T.slice(0, 7)), F = irdFiles(Q); const f = F[which]; if(!f || !dl) return;
+  try{ await dl.save({ filename: f.name, data: new TextEncoder().encode(f.csv) }); }catch(e){ if(!(e && e.code === "declined")) toast("Couldn't prepare the file."); }
+}
 /* ---------- quarterly VAT and SSCL returns ---------- */
 function viewReturns(){
   const qs = []; { let m = T.slice(0, 7); for(let i = 0; i < 6; i++){ const q = QTR(m); if(!qs.some(x => x[0] === q[0])) qs.push(q); m = mPrev(q[0]); } }
@@ -1983,7 +2016,8 @@ function viewReturns(){
       <tr><td>Schedule 02 – Input tax, local purchases</td><td class="r">${S("nLoc")}</td><td class="r">${fm2(S("locV"))}</td><td class="r">${fm2(S("locT"))}</td></tr>
       <tr><td>Schedule 03 – Input tax, imports</td><td class="r">${S("nImp")}</td><td class="r">${fm2(S("impV"))}</td><td class="r">${fm2(S("impT"))}</td></tr>
     </tbody></table></div>
-    <p class="note">The upload files in the exact IRD format (file name, sheet name and columns) will be added here once the IRD templates are loaded. Until then the line details are in VAT workings for each month.</p></section>
+    ${(() => { const F = irdFiles(Q); return `${dl ? `<div class="row" style="margin-top:10px"><button class="btn small primary" type="button" data-act="ird01">Download Schedule 01 CSV</button><button class="btn small primary" type="button" data-act="ird02">Download Schedule 02 CSV</button></div>` : ""}
+      <p class="note">Files: ${F.s01.name} and ${F.s02.name} – same layout as the RAMIS upload samples (headers, MM/DD/YYYY dates, plain numbers). Buyers use TIN ${IRD.buyerTin} as in the sample; the tax invoice number is the receipt number.${F.noTin.length ? ` <b>${F.noTin.length} supplier invoice${F.noTin.length > 1 ? "s have" : " has"} no TIN</b> – add the supplier VAT numbers in VAT workings first.` : ""}${F.imps.length ? ` ${F.imps.length} import (CusDec) line${F.imps.length > 1 ? "s go" : " goes"} in Schedule 03, not Schedule 02.` : ""}${F.sa.length ? ` ${F.sa.length} sale-agreement catch-up line${F.sa.length > 1 ? "s have" : " has"} no receipt number – check the tax invoice number.` : ""}</p>`; })()}</section>
   <p class="note">Draft figures from the VAT workings and the tax register. The treatment of the land portion and of buyers without a TIN should be confirmed with the tax adviser before filing.</p>`;
 }
 /* ---------- collections calendar ---------- */
@@ -4079,6 +4113,8 @@ document.addEventListener("click", e => {
     case "packprint": try{ window.print(); }catch(e){ toast("Printing isn't available here. Use Download instead."); } return;
     case "packdl": packDownload(); return;
     case "planreset": ui.plan = null; render(); return;
+    case "ird01": irdSave("s01"); return;
+    case "ird02": irdSave("s02"); return;
     case "stmtpdf": { const a = stmtAccounts().find(x => x.key === ui.stmtKey); if(!a || !dl) return; (async () => { try{ await dl.save({ filename: `Statement - ${a.customer} - ${a.project} ${a.unit} - ${fdate(T)}.pdf`.replace(/[\\/:*?"<>|]/g, "-"), data: stmtPDF(a) }); }catch(e){ if(!(e && e.code === "declined")){ console.error(e); toast("Couldn't prepare the statement."); } } })(); return; }
     case "stmtcopy": { const a = stmtAccounts().find(x => x.key === ui.stmtKey); if(!a) return; try{ navigator.clipboard.writeText(stmtMsg(a)).then(() => toast("Message copied"), () => toast("Couldn't copy – use WhatsApp reminder")); }catch(e){ toast("Couldn't copy – use WhatsApp reminder"); } return; }
     case "packx": { const pk = document.querySelector("#view .pack"); if(!pk || !dl) return; const bl = packModel(pk), nm = `Nexus monthly pack - ${mName(ui.packM)}`;
