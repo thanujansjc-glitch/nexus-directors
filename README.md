@@ -13,3 +13,8 @@ A read-only, password-protected copy of the Nexus Finance Desk for the directors
 The same set-up for the Site Wages app, at `/nexus-directors/wages/`, with its own password.
 `wages/shell.html` is the lock screen and read-only data stand-in; `wages/build.py` and
 `wages/make_snapshot.py` rebuild `wages/index.html` and `wages/data.enc.json` each weekday morning.
+
+## Ventri members' page (`ventri/`)
+
+A password-protected, read-only members' page for Ventri Badminton Club, at `/nexus-directors/ventri/`: club finances from the closed months, each member's subscription record, the tournament comparison and the monthly accounts packs.
+The books are encrypted inside `ventri/index.html` (AES-256-GCM, PBKDF2-SHA256 key). `ventri/build.py` rebuilds it from the Club Desk page and a books snapshot after a month is closed.
