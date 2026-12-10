@@ -114,7 +114,12 @@ html[data-theme="light"] #nxbar .sep{color:#c3cad1}
     if(l && barD && l > String(barD.at || "")){ try{ sessionStorage.setItem("nx-dir-pw1", PW); }catch(e){} location.replace(location.pathname + "?r=" + Date.now()); return; }
     msg = l ? "Up to date" : "Couldn't check – try again"; drawBar(); setTimeout(() => { msg = ""; drawBar(); }, 4000);
   }
-  async function poll(){ const l = await latest(); if(l && barD && l > String(barD.at || "") && !newer){ newer = true; drawBar(); } }
+  /* new figures are loaded automatically once the viewer has been idle for 20 seconds (or the tab is in the background) */
+  let lastAct = Date.now(); ["pointerdown","keydown","wheel","touchstart","scroll"].forEach(ev => addEventListener(ev, () => { lastAct = Date.now(); }, { passive:true, capture:true }));
+  async function poll(){ const l = await latest(); if(!(l && barD && l > String(barD.at || ""))) return;
+    const typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+    if(document.visibilityState === "hidden" || (Date.now() - lastAct > 20000 && !typing)){ try{ sessionStorage.setItem("nx-dir-pw1", PW); sessionStorage.setItem("nx-dir-y", String(scrollY)); }catch(e){} location.replace(location.pathname + "?r=" + Date.now()); return; }
+    if(!newer){ newer = true; drawBar(); } }
   function drawBar(){ if(!barD) return; const v = layout(), bar = document.getElementById("nxbar");
     bar.innerHTML = `<div><span class="lbl">Directors' view · </span>${msg || `figures as at ${asAt(barD)}`}<span class="sep">|</span><button type="button" id="nxref"${newer ? ' class="hot"' : ""}>${newer ? "New figures – refresh" : "Refresh"}</button><span class="sep">|</span><button type="button" id="nxlay">Display</button><span class="sep">|</span><button type="button" id="nxout">Lock</button></div>`; bar.hidden = false;
     document.getElementById("nxref").onclick = refresh;
@@ -129,10 +134,10 @@ html[data-theme="light"] #nxbar .sep{color:#c3cad1}
     try{
       const D = await decrypt(pw);
       if(remember) store.set("nx-dir-pw", pw);
-      PW = pw; setInterval(poll, 10 * 60 * 1000);
+      PW = pw; setInterval(poll, 45 * 1000); document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible") poll(); });
       if(location.search) history.replaceState(null, "", location.pathname);
       document.getElementById("nxlock").remove();
-      barD = D; drawBar();
+      barD = D; drawBar(); setTimeout(() => { try{ const y = sessionStorage.getItem("nx-dir-y"); if(y){ sessionStorage.removeItem("nx-dir-y"); scrollTo(0, +y); } }catch(e){} }, 1500);
       ready(D);
       setTimeout(() => { const t = document.getElementById("synctxt"); if(t) t.textContent = "View only"; }, 800);
     }catch(e){
