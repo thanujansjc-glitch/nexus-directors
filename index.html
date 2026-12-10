@@ -114,7 +114,12 @@ html[data-theme="light"] #nxbar .sep{color:#c3cad1}
     if(l && barD && l > String(barD.at || "")){ try{ sessionStorage.setItem("nx-dir-pw1", PW); }catch(e){} location.replace(location.pathname + "?r=" + Date.now()); return; }
     msg = l ? "Up to date" : "Couldn't check – try again"; drawBar(); setTimeout(() => { msg = ""; drawBar(); }, 4000);
   }
-  async function poll(){ const l = await latest(); if(l && barD && l > String(barD.at || "") && !newer){ newer = true; drawBar(); } }
+  /* new figures are loaded automatically once the viewer has been idle for 20 seconds (or the tab is in the background) */
+  let lastAct = Date.now(); ["pointerdown","keydown","wheel","touchstart","scroll"].forEach(ev => addEventListener(ev, () => { lastAct = Date.now(); }, { passive:true, capture:true }));
+  async function poll(){ const l = await latest(); if(!(l && barD && l > String(barD.at || ""))) return;
+    const typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+    if(document.visibilityState === "hidden" || (Date.now() - lastAct > 20000 && !typing)){ try{ sessionStorage.setItem("nx-dir-pw1", PW); sessionStorage.setItem("nx-dir-y", String(scrollY)); }catch(e){} location.replace(location.pathname + "?r=" + Date.now()); return; }
+    if(!newer){ newer = true; drawBar(); } }
   function drawBar(){ if(!barD) return; const v = layout(), bar = document.getElementById("nxbar");
     bar.innerHTML = `<div><span class="lbl">Directors' view · </span>${msg || `figures as at ${asAt(barD)}`}<span class="sep">|</span><button type="button" id="nxref"${newer ? ' class="hot"' : ""}>${newer ? "New figures – refresh" : "Refresh"}</button><span class="sep">|</span><button type="button" id="nxlay">Display</button><span class="sep">|</span><button type="button" id="nxout">Lock</button></div>`; bar.hidden = false;
     document.getElementById("nxref").onclick = refresh;
@@ -129,10 +134,10 @@ html[data-theme="light"] #nxbar .sep{color:#c3cad1}
     try{
       const D = await decrypt(pw);
       if(remember) store.set("nx-dir-pw", pw);
-      PW = pw; setInterval(poll, 10 * 60 * 1000);
+      PW = pw; setInterval(poll, 45 * 1000); document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible") poll(); });
       if(location.search) history.replaceState(null, "", location.pathname);
       document.getElementById("nxlock").remove();
-      barD = D; drawBar();
+      barD = D; drawBar(); setTimeout(() => { try{ const y = sessionStorage.getItem("nx-dir-y"); if(y){ sessionStorage.removeItem("nx-dir-y"); scrollTo(0, +y); } }catch(e){} }, 1500);
       ready(D);
       setTimeout(() => { const t = document.getElementById("synctxt"); if(t) t.textContent = "View only"; }, 800);
     }catch(e){
@@ -994,6 +999,22 @@ function scanCard(inVat){
 }
 const IMPORT_TASK = "trig_018DzKm9QhoSPsCyKHsUT3Qz";
 let mcpNS = null, isOwnerView = false;
+/* keep the directors' page in step: after a change made here, rebuild it (quiet period 20 s, at most one rebuild every 3 minutes) */
+const DIR_TASK = "trig_01TZPZcxVrEGb4WyDrpc9NX8";
+const DIRP = { lastAct: 0, t: 0, last: 0, pending: false };
+["pointerdown","keydown","input","change","submit"].forEach(ev => document.addEventListener(ev, () => { DIRP.lastAct = Date.now(); }, true));
+try{ DIRP.last = +localStorage.getItem("nx-dirpush") || 0; }catch(e){}
+function dirChanged(){
+  if(!mcpNS || window.nxDir || Date.now() - DIRP.lastAct > 30000) return;
+  DIRP.pending = true; clearTimeout(DIRP.t);
+  DIRP.t = setTimeout(dirPush, Math.max(20000, DIRP.last + 180000 - Date.now()));
+}
+async function dirPush(){
+  if(!DIRP.pending || !mcpNS) return; DIRP.pending = false; DIRP.last = Date.now(); try{ localStorage.setItem("nx-dirpush", String(DIRP.last)); }catch(e){}
+  try{ await mcpNS.callTool("Claude Code Remote", "fire_trigger", { trigger_id: DIR_TASK, text: "Started automatically after a change in the app." }, { cache:false }); toast("Directors' page updating – ready in about 5 minutes"); }
+  catch(e){ DIRP.pending = true; DIRP.t = setTimeout(dirPush, 120000); }
+}
+addEventListener("pagehide", () => { if(DIRP.pending && mcpNS) dirPush(); });
 const importState = { busy:false, msg:"", err:false };
 async function importNow(){
   if(!mcpNS || importState.busy) return;
@@ -4282,8 +4303,8 @@ render();
   try{ isOwnerView = userNS ? await userNS.isOwner() : false; if(isOwnerView) mcpNS = await window.claude.use("mcp"); }catch(e){ mcpNS = null; }
   if(canWrite){ try{ assetsNS = await window.claude.use("assets"); }catch(e){ assetsNS = null; } }
   try{ canAdmin = userNS ? !!(await userNS.canEdit()) : false; }catch(e){ canAdmin = false; }
-  db.collection("vat").onSnapshot(snap => { D.vat = snap.docs.map(d => Object.assign({id:d.id}, d.data())); if(ui.view === "tax" || ui.view === "home") softRender(); queueSnapshot(); cacheSave(); queueVatAuto(); }, () => {});
-  db.collection("periods").onSnapshot(snap => { D.periods = snap.docs.map(d => Object.assign({id:d.id}, d.data())); loadedPeriods = true; softRender(); queueSnapshot(); cacheSave(); }, () => { loadedPeriods = true; });
+  db.collection("vat").onSnapshot(snap => { D.vat = snap.docs.map(d => Object.assign({id:d.id}, d.data())); dirChanged(); if(ui.view === "tax" || ui.view === "home") softRender(); queueSnapshot(); cacheSave(); queueVatAuto(); }, () => {});
+  db.collection("periods").onSnapshot(snap => { D.periods = snap.docs.map(d => Object.assign({id:d.id}, d.data())); dirChanged(); loadedPeriods = true; softRender(); queueSnapshot(); cacheSave(); }, () => { loadedPeriods = true; });
   if(assetsNS && canWrite) db.collection("scans").onSnapshot(snap => { SCANS = snap.docs.map(d => Object.assign({id:d.id}, d.data())); scansLoaded = true; if(!sheet && (ui.view === "home" || (ui.view === "tax" && ui.tSub === "vat"))) render(); }, () => { scansLoaded = true; });
   if(assetsNS) db.doc("sync/snapshot").onSnapshot(snap => { SNAPPTR = snap.exists ? snap.data() : null; }, () => {});
   setSync("on", canWrite ? "Live" : "Live · view only");
@@ -4293,7 +4314,7 @@ render();
   const liveSeen = new Set();
   COLS.forEach(c => {
     db.collection(c).onSnapshot(snap => {
-      D[c] = snap.docs.map(d => Object.assign({id:d.id}, d.data())); loaded[c] = true; liveSeen.add(c);
+      D[c] = snap.docs.map(d => Object.assign({id:d.id}, d.data())); loaded[c] = true; liveSeen.add(c); dirChanged();
       if(liveSeen.size === COLS.length && !LIVE){ LIVE = true; CACHED_AT = null; }
       softRender(); cacheSave(); if(c === "recv" || c === "units") queueVatAuto();
       queueDirectors();
