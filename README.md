@@ -7,3 +7,9 @@ A read-only, password-protected copy of the Nexus Finance Desk for the directors
 - `data.enc.json`: the full data snapshot, encrypted with AES-256-GCM using a PBKDF2-SHA256 key. It is unreadable without the password.
 - `last_updated.txt`: the time of the snapshot.
 - `build.py`: rebuilds index.html and data.enc.json. It runs each morning.
+
+## Site Wages directors' view (`wages/`)
+
+The same set-up for the Site Wages app, at `/nexus-directors/wages/`, with its own password.
+`wages/shell.html` is the lock screen and read-only data stand-in; `wages/build.py` and
+`wages/make_snapshot.py` rebuild `wages/index.html` and `wages/data.enc.json` each weekday morning.

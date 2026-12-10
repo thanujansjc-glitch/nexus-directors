@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#1f242b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Site Wages">
+<title>Site Wages – Directors</title>
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%233fb950'/%3E%3Ctext x='32' y='44' font-family='Arial' font-weight='700' font-size='34' text-anchor='middle' fill='%230d1a10'%3EW%3C/text%3E%3C/svg%3E">
+<style>
+html,body{margin:0;background:#1f242b;color:#f4f6f8}
+#nxlock{position:fixed;inset:0;z-index:100;background:#1f242b;display:grid;place-items:center;padding:24px 16px;font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+#nxlock form{width:100%;max-width:380px;background:#252b33;border-radius:14px;padding:18px;display:grid;gap:14px;box-sizing:border-box}
+#nxlock .hd{display:flex;gap:12px;align-items:center}
+#nxlock .mk{width:34px;height:34px;border-radius:9px;background:#3fb950;color:#0d1a10;display:grid;place-items:center;font-weight:700}
+#nxlock b{font-size:17px}#nxlock .sub{font-size:13px;color:#9aa3ad}
+#nxlock input[type=password]{width:100%;box-sizing:border-box;background:#1f242b;color:#f4f6f8;border:1px solid #2b323b;border-radius:10px;padding:12px;font-size:16px}
+#nxlock label{display:flex;gap:8px;align-items:center;font-size:14px;color:#9aa3ad}
+#nxlock button{background:#3fb950;color:#0d1a10;border:0;border-radius:10px;padding:12px;font-size:15px;font-weight:700;cursor:pointer}
+#nxlock .err{color:#ef5f56;font-size:14px;min-height:1.2em}
+[hidden]{display:none!important}
+#nxbar{position:fixed;left:0;right:0;bottom:calc(58px + env(safe-area-inset-bottom,0px));z-index:8;display:flex;justify-content:center;pointer-events:none}
+#nxbar div{pointer-events:auto;background:#2b323b;color:#9aa3ad;font:12.5px "Segoe UI",system-ui,sans-serif;border-radius:999px;padding:5px 12px;margin-bottom:8px;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+#nxbar button{background:none;border:0;color:#3fb950;font:inherit;font-weight:600;cursor:pointer;padding:0 0 0 8px}
+#nxbar .sep{color:#4a535e;padding-left:8px}
+#nxbar button.hot{color:#e3a33b}
+@media (max-width:480px){#nxbar .lbl{display:none}}
+/* Full screen: use the whole width of a computer screen */
+html.nx-wide main,html.nx-wide .top-in,html.nx-wide nav.tabs .in{max-width:min(1600px,100%)}
+html.nx-wide main{padding-inline:clamp(16px,3vw,40px);gap:22px}
+html.nx-wide .top-in{padding-inline:clamp(16px,3vw,40px)}
+html.nx-wide .hero .big{font-size:clamp(30px,3vw,44px)}
+html.nx-wide .kpis .v{font-size:clamp(20px,1.8vw,28px)}
+@media (min-width:1100px){
+  html.nx-wide .ugrid{grid-template-columns:repeat(6,minmax(0,1fr))}
+  html.nx-wide .g65{max-width:900px}
+  html.nx-wide .list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  html.nx-wide .list>*{border-right:1px solid var(--line)}
+  html.nx-wide .qt td:first-child,html.nx-wide .qt th:first-child{max-width:340px}
+}
+@media (min-width:1500px){html.nx-wide .list{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* Mobile view: a phone-width column, even on a large screen */
+html.nx-mobile main,html.nx-mobile .top-in,html.nx-mobile nav.tabs .in{max-width:440px}
+html.nx-mobile .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+html.nx-mobile .ugrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+/* Light mode for the lock screen and the directors' bar */
+html[data-theme="light"],html[data-theme="light"] body{background:#f3f5f7;color:#1c2127}
+html[data-theme="light"] #nxlock{background:#f3f5f7}
+html[data-theme="light"] #nxlock form{background:#fff;box-shadow:0 1px 3px rgba(16,24,32,.08)}
+html[data-theme="light"] #nxlock .sub,html[data-theme="light"] #nxlock label{color:#5d6874}
+html[data-theme="light"] #nxlock input[type=password]{background:#f3f5f7;color:#1c2127;border-color:#dde2e7}
+html[data-theme="light"] #nxbar div{background:#fff;color:#5d6874;box-shadow:0 2px 8px rgba(16,24,32,.15)}
+html[data-theme="light"] #nxbar button{color:#23803d}
+html[data-theme="light"] #nxbar .sep{color:#c3cad1}
+@media (prefers-color-scheme: light){
+  html[data-theme="auto"],html[data-theme="auto"] body{background:#f3f5f7;color:#1c2127}
+  html[data-theme="auto"] #nxlock{background:#f3f5f7}
+  html[data-theme="auto"] #nxlock form{background:#fff;box-shadow:0 1px 3px rgba(16,24,32,.08)}
+  html[data-theme="auto"] #nxlock .sub,html[data-theme="auto"] #nxlock label{color:#5d6874}
+  html[data-theme="auto"] #nxlock input[type=password]{background:#f3f5f7;color:#1c2127;border-color:#dde2e7}
+  html[data-theme="auto"] #nxbar div{background:#fff;color:#5d6874;box-shadow:0 2px 8px rgba(16,24,32,.15)}
+  html[data-theme="auto"] #nxbar button{color:#23803d}
+  html[data-theme="auto"] #nxbar .sep{color:#c3cad1}
+}
+</style>
+<script>
+/* Directors' view: stands in for the Claude data connection with a password-locked, read-only copy of the data. */
+(function(){
+  const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const store = { get(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }, set(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }, del(k){ try{ localStorage.removeItem(k); }catch(e){} } };
+  let ready; const dataP = new Promise(r => ready = r);
+  async function decrypt(pw){
+    const r = await fetch("data.enc.json?t=" + Date.now(), {cache:"no-store"});
+    if(!r.ok) throw new Error("load");
+    const e = await r.json();
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
+    const key = await crypto.subtle.deriveKey({name:"PBKDF2", salt:b64(e.salt), iterations:e.iter, hash:"SHA-256"}, base, {name:"AES-GCM", length:256}, false, ["decrypt"]);
+    let plain; try{ plain = await crypto.subtle.decrypt({name:"AES-GCM", iv:b64(e.iv)}, key, b64(e.ct)); }catch(x){ throw new Error("pw"); }
+    return JSON.parse(new TextDecoder().decode(plain));
+  }
+  const deny = () => Promise.reject({ code:"not_granted", message:"Read-only directors' view" });
+  function snap(list){ list = list || []; return { size:list.length, empty:!list.length, docs:list.map(d => ({ id:d.id, exists:true, data:() => { const o = Object.assign({}, d); delete o.id; return o; } })) }; }
+  function makeDb(DATA){
+    const cols = DATA.cols || {}, docs = DATA.docs || {};
+    const find = path => { if(Object.prototype.hasOwnProperty.call(docs, path)) return docs[path]; const i = path.lastIndexOf("/"); const c = path.slice(0,i), id = path.slice(i+1); const d = (cols[c]||[]).find(x => x.id === id); if(!d) return null; const o = Object.assign({}, d); delete o.id; return o; };
+    const docRef = path => ({ id:path.split("/").pop(), path,
+      onSnapshot(cb){ const v = find(path); setTimeout(() => cb({ id:path.split("/").pop(), exists:v != null, data:() => v }), 0); return () => {}; },
+      get: async () => { const v = find(path); return { id:path.split("/").pop(), exists:v != null, data:() => v }; },
+      set:deny, update:deny, delete:deny });
+    const colRef = c => { const q = { onSnapshot(cb){ setTimeout(() => cb(snap(cols[c])), 0); return () => {}; }, get: async () => snap(cols[c]),
+      where(){ return q; }, orderBy(){ return q; }, limit(){ return q; }, doc(id){ return docRef(c + "/" + (id || "x")); }, add:deny }; return q; };
+    return { collection: colRef, doc: docRef };
+  }
+  const user = { id: async () => null, me: async () => ({}), can: async () => false, canEdit: async () => false, isOwner: async () => false, profiles: async () => ({}), search: async () => [] };
+  window.NX_DIR = 1;
+  window.claude = { use: async name => { const D = await dataP; if(name === "db") return makeDb(D); if(name === "user") return user; return null; } };
+
+  function asAt(D){ const t = new Date(D.at || ""); if(isNaN(t)) return ""; return t.toLocaleString("en-GB", { day:"numeric", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit" }); }
+  /* layout: "wide" (full screen) or "mobile"; default full screen on screens 900px and wider */
+  function layout(){ const v = store.get("wg-dir-layout2") || "wide";
+    document.documentElement.classList.toggle("nx-wide", v === "wide"); document.documentElement.classList.toggle("nx-mobile", v === "mobile"); return v; }
+  function setLayout(v){ store.set("wg-dir-layout2", v); layout(); drawBar(); window.dispatchEvent(new Event("resize")); }
+  let barD = null, PW = null, newer = false, msg = "";
+  /* Refresh: check whether newer figures have been published; if so reload the page and open it again with the same password */
+  async function latest(){ try{ const r = await fetch("last_updated.txt?t=" + Date.now(), {cache:"no-store"}); if(!r.ok) return null; return (await r.text()).trim(); }catch(e){ return null; } }
+  async function refresh(){
+    msg = "Checking…"; drawBar();
+    const l = await latest();
+    if(l && barD && l > String(barD.at || "")){ try{ sessionStorage.setItem("wg-dir-pw1", PW); }catch(e){} location.replace(location.pathname + "?r=" + Date.now()); return; }
+    msg = l ? "Up to date" : "Couldn't check – try again"; drawBar(); setTimeout(() => { msg = ""; drawBar(); }, 4000);
+  }
+  async function poll(){ const l = await latest(); if(l && barD && l > String(barD.at || "") && !newer){ newer = true; drawBar(); } }
+  function drawBar(){ if(!barD) return; const v = layout(), bar = document.getElementById("nxbar");
+    bar.innerHTML = `<div><span class="lbl">Directors' view · </span>${msg || `figures as at ${asAt(barD)}`}<span class="sep">|</span><button type="button" id="nxref"${newer ? ' class="hot"' : ""}>${newer ? "New figures – refresh" : "Refresh"}</button><span class="sep">|</span><button type="button" id="nxlay">Display</button><span class="sep">|</span><button type="button" id="nxout">Lock</button></div>`; bar.hidden = false;
+    document.getElementById("nxref").onclick = refresh;
+    document.getElementById("nxout").onclick = lock; document.getElementById("nxlay").onclick = () => { const b = document.getElementById("themebtn"); if(b) b.click(); else setLayout(v === "wide" ? "mobile" : "wide"); }; }
+  window.nxDir = { getLayout: () => store.get("wg-dir-layout2") || "wide", setLayout };
+  layout();
+  try{ document.documentElement.setAttribute("data-theme", localStorage.getItem("wages-theme") || "dark"); }catch(e){}
+  function lock(){ store.del("wg-dir-pw"); location.reload(); }
+  async function open(pw, remember){
+    const err = document.getElementById("nxerr"), btn = document.getElementById("nxgo");
+    err.textContent = ""; btn.disabled = true; btn.textContent = "Opening…";
+    try{
+      const D = await decrypt(pw);
+      if(remember) store.set("wg-dir-pw", pw);
+      PW = pw; setInterval(poll, 10 * 60 * 1000);
+      if(location.search) history.replaceState(null, "", location.pathname);
+      document.getElementById("nxlock").remove();
+      barD = D; drawBar();
+      ready(D);
+      
+    }catch(e){
+      store.del("wg-dir-pw");
+      err.textContent = e.message === "pw" ? "That password isn't right." : "Couldn't load the figures. Check your connection and try again.";
+      btn.disabled = false; btn.textContent = "Open";
+    }
+  }
+  document.addEventListener("DOMContentLoaded", () => {
+    document.getElementById("nxf").addEventListener("submit", ev => { ev.preventDefault(); open(document.getElementById("nxpw").value, document.getElementById("nxrem").checked); });
+    let once = null; try{ once = sessionStorage.getItem("wg-dir-pw1"); sessionStorage.removeItem("wg-dir-pw1"); }catch(e){}
+    const saved = store.get("wg-dir-pw"); if(saved){ document.getElementById("nxrem").checked = true; open(saved, true); } else if(once) open(once, false);
+  });
+})();
+</script>
+</head>
+<body>
+<div id="nxlock">
+  <form id="nxf">
+    <div class="hd"><div class="mk">W</div><div><b>Site Wages</b><div class="sub">Directors' view of the labour wages</div></div></div>
+    <input type="password" id="nxpw" placeholder="Password" autocomplete="current-password" aria-label="Password" required>
+    <label><input type="checkbox" id="nxrem"> Remember on this device</label>
+    <button id="nxgo" type="submit">Open</button>
+    <div class="err" id="nxerr" role="alert"></div>
+    
+  </form>
+</div>
+
+<div id="nxbar" hidden></div>
+<!--WAGES-APP-->
+</body>
+</html>
