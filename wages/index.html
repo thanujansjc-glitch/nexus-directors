@@ -323,6 +323,18 @@ function loadLocal(){try{const j=JSON.parse(localStorage.getItem(LK)||'null');if
 function saveLocal(){try{localStorage.setItem(LK,JSON.stringify(S))}catch(e){}}
 async function put(col,id,obj){const m={workers:S.workers,att:S.att,ups:S.ups,sites:S.sites}[col];if(obj)m[id]=obj;else delete m[id];render();
   if(mode==='db'){try{const ref=db.doc(col+'/'+id);obj?await ref.set(obj):await ref.delete()}catch(e){toast('Not saved: '+(e&&e.message||'no permission'))}}else saveLocal()}
+/* director page: after a change, ask the refresh scheduled task to rebuild the password-protected copy (owner's connector only) */
+const DIR_TASK='trig_01WPHRLeLnTg9jjLoQpw37pR';let dirT=0,dirMsg='',dirState={},dirChecked=false;
+let dirLoaded=false;function checkPending(){if(dirChecked||!dirLoaded||mode!=='db'||DIR)return;dirChecked=true;if(num(dirState.changedAt)>num(dirState.firedAt))dirRefresh()}
+function markChange(){if(DIR||mode!=='db')return;dirState={...dirState,changedAt:Date.now()};try{db.doc('settings/dirstate').set(dirState)}catch(e){}dirRefresh()}
+function dirRefresh(){if(DIR||mode!=='db')return;clearTimeout(dirT);dirMsg='Director page will update after your changes';
+  dirT=setTimeout(async()=>{let m=null;try{m=await claude.use('mcp')}catch(e){}
+    if(!m){dirMsg='Director page will update when the owner next opens the app';render();return}
+    try{if(typeof m.callTool==='function')await m.callTool('Claude Code Remote','fire_trigger',{trigger_id:DIR_TASK});else{const s=await m.server('Claude Code Remote');await s.fire_trigger({trigger_id:DIR_TASK})}
+      dirState={...dirState,firedAt:Date.now()};try{db.doc('settings/dirstate').set(dirState)}catch(e){}
+      dirMsg='Director page updating — ready in about 3 minutes ('+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})+')';toast('Director page is being updated')}
+    catch(e){dirMsg='Director page will update when the owner next opens the app'}
+    render()},20000)}
 function toast(msg){const t=$('#toastroot');t.innerHTML='<div class="toast" role="status"></div>';t.firstChild.textContent=msg;clearTimeout(toast.t);toast.t=setTimeout(()=>t.innerHTML='',3500)}
 function openModal(h){$('#sheetroot').innerHTML='<div class="sheet-bg" data-bg><div class="sheet" role="dialog" aria-modal="true"><div class="grab"></div>'+h+'</div></div>'}
 function closeModal(){$('#sheetroot').innerHTML='';if(pending)render()}
@@ -367,7 +379,7 @@ function vHome(){const today=ymd(new Date());let owe=0,cnt=0;const list=[];
     for(const [sid,b] of Object.entries(o.by)){const x=bySite[sid]=bySite[sid]||{bal:0,n:0};const v=b.earned-b.paid;if(v>0.5){x.bal+=v;x.n++}}}
   list.sort((a,b)=>b[1]-a[1]);const L=upList();const norate=wl().filter(w=>!num(w.rate)).length;
   const days=new Set(Object.values(S.att).filter(r=>inSite(r)&&r.d.startsWith(today.slice(0,7))).map(r=>r.d)).size;
-  return `${head(new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'}),'Today',site==='all'?'All sites':esc(siteName(site)))}${siteSeg()}${vAlerts()}
+  return `${head(new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'}),'Today',(site==='all'?'All sites':esc(siteName(site)))+(dirMsg&&!DIR?' · '+esc(dirMsg):''))}${siteSeg()}${vAlerts()}
   <div class="hero"><div class="eyebrow">Total salary payable</div><div class="big">${esc(money(owe))}</div><div class="meta">${cnt} ${cnt===1?'person':'people'} owed · ${site==='all'?'all sites':esc(siteName(site))}</div></div>
   <div class="kpis"><div class="kpi acc"><div class="eyebrow">People owed</div><div class="v">${cnt}</div><div class="s">after last red cross</div></div>
   <div class="kpi ${norate?'bad':''}"><div class="eyebrow">Day rate missing</div><div class="v">${norate}</div><div class="s">${norate?(DIR?'not set yet':'set on Payable'):'all rates set'}</div></div>
@@ -473,7 +485,7 @@ async function saveScan(){const rows=scan.rows.filter(r=>r.on);const map={};let 
   const sv=[];for(const s of scan.settled.filter(s=>s.on)){const id=m(s.w),w=S.workers[id];if(!w)continue;sv.push({w:id,to:s.to});const cur=settledFor(w,sid);if(!cur||cur<s.to)await put('workers',id,{...w,settled:{...(w.settled||{}),[sid]:s.to}})}
   const ds=rows.map(r=>r.d).sort();const mism=rows.filter(r=>r.total!=null&&Math.abs(r.cells.reduce((s,c)=>s+num(c.paid),0)-num(r.total))>0.5).length;
   await put('ups','u'+Date.now().toString(36),{s:sid,at:Date.now(),month:scan.month,asset:scan.asset,from:ds[0]||'',to:ds[ds.length-1]||'',days:rows.length,n,paid:ent.reduce((s,e)=>s+num(e.split('|')[4]),0),settled:sv,ent,mism,tot:rows.filter(r=>r.total!=null).map(r=>r.d+'|'+num(r.total))});
-  scan=null;recTab='pages';location.hash='records';toast('Page saved: '+n+' entries from '+rows.length+' days')}
+  scan=null;recTab='pages';location.hash='records';toast('Page saved: '+n+' entries from '+rows.length+' days');markChange()}
 
 
 /* render + events */
@@ -497,11 +509,11 @@ document.addEventListener('click',e=>{const el=e.target.closest('button,[data-bg
   if(el.dataset.site){setSite(el.dataset.site);return}
   if(el.id==='addsite')return siteForm('');
   if(el.id==='rensite')return siteForm(site);
-  if(el.id==='sitesave'){const v=$('#sitename').value.trim();if(!v)return;const id=$('#sitename').dataset.id||'s'+Date.now().toString(36);put('sites',id,{...(S.sites[id]||{order:siteList().length}),name:v.slice(0,60)});closeModal();setSite(id);return toast('Site saved: '+v)}
+  if(el.id==='sitesave'){const v=$('#sitename').value.trim();if(!v)return;const id=$('#sitename').dataset.id||'s'+Date.now().toString(36);put('sites',id,{...(S.sites[id]||{order:siteList().length}),name:v.slice(0,60)});closeModal();setSite(id);markChange();return toast('Site saved: '+v)}
   if(el.dataset.up)return showUp(el.dataset.up);
   if(el.dataset.rt){recTab=el.dataset.rt;return render()}
   if(el.dataset.rm){const[y,m]=recMonth.split('-').map(Number);recMonth=ymd(new Date(y,m-1+ +el.dataset.rm,1)).slice(0,7);return render()}
-  if(el.id==='saverate'){const v=num($('#qrate').value);if(!v)return toast('Enter the day rate');put('workers',pick,{...S.workers[pick],rate:v});return toast('Day rate '+money(v)+' saved for '+S.workers[pick].name)}
+  if(el.id==='saverate'){const v=num($('#qrate').value);if(!v)return toast('Enter the day rate');put('workers',pick,{...S.workers[pick],rate:v});markChange();return toast('Day rate '+money(v)+' saved for '+S.workers[pick].name)}
   if(el.id==='ssave')return saveScan();
   if(el.id==='sreset'){scan=null;return render()}});
 function setSite(id){site=id;try{localStorage.setItem('wages-site',id)}catch(x){}render()}
@@ -523,11 +535,11 @@ addEventListener('hashchange',route);route();
   const fail=()=>{if(mode==='loading'){mode='local';loadLocal();render()}};
   claude.use('sample').then(async s=>{try{if(s&&(await s.limits()).images){smp=s;render()}}catch(e){}},()=>{});
   claude.use('assets').then(a=>{assets=a},()=>{});
-  db.collection('workers').onSnapshot(s=>{S.workers={};s.docs.forEach(d=>S.workers[d.id]=d.data());clearTimeout(tm);mode='db';render()},fail);
+  db.collection('workers').onSnapshot(s=>{S.workers={};s.docs.forEach(d=>S.workers[d.id]=d.data());clearTimeout(tm);mode='db';render();checkPending()},fail);
   db.collection('att').onSnapshot(s=>{S.att={};s.docs.forEach(d=>S.att[d.id]=d.data());if(mode==='db')render()},()=>{});
   db.collection('ups').onSnapshot(s=>{S.ups={};s.docs.forEach(d=>S.ups[d.id]=d.data());if(mode==='db')render()},()=>{});
   db.collection('sites').onSnapshot(s=>{S.sites={};s.docs.forEach(d=>S.sites[d.id]=d.data());if(mode==='db')render()},()=>{});
-  db.collection('settings').onSnapshot(s=>{s.docs.forEach(d=>{if(d.id==='main')S.settings={...S.settings,...d.data()}});if(mode==='db')render()},()=>{});
+  db.collection('settings').onSnapshot(s=>{s.docs.forEach(d=>{if(d.id==='main')S.settings={...S.settings,...d.data()};if(d.id==='dirstate')dirState={...d.data()}});if(!s.metadata?.fromCache){dirLoaded=true;checkPending()}if(mode==='db')render()},()=>{});
 })();
 }
 </script>
