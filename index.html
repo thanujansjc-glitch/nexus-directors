@@ -547,7 +547,7 @@ html.nx-host .toast{bottom:auto}
   <div><h1>Nexus Finance Desk</h1><div class="sub">Nexus Property Developers (Pvt) Ltd · LKR</div></div>
   <div class="tools">
     <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span id="synctxt">Connecting…</span></div>
-    <a class="iconbtn" id="fullbtn" href="https://claude.ai/artifact/CVZhh5K5EHdVubUsWgxMfX" target="_blank" rel="noopener" aria-label="Open desktop view in a new tab" title="Desktop view (opens full screen in a new tab)" style="color:inherit;text-decoration:none"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg></a>
+    <button class="iconbtn" id="fullbtn" type="button" data-act="desktop" aria-label="Desktop view on or off" title="Desktop view on / off"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg></button>
     <button class="iconbtn" type="button" data-go="d3" aria-label="3D view" title="3D view"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg></button>
     <button class="iconbtn" type="button" data-act="search" aria-label="Search" title="Search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
     <button class="iconbtn" type="button" id="dispbtn" data-act="display" aria-label="Display: light, dark or phone view" title="Display"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></svg></button>
@@ -587,10 +587,33 @@ const ls = { get(k){ try { return localStorage.getItem(k); } catch(e){ return nu
 /* screen layout: full screen on wide screens, phone column otherwise; the directors' page sets its own */
 const LAY_FULL = '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>', LAY_MOB = '<svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg>';
 const layoutOwnedByPage = () => !!document.getElementById("nxbar");
+/* Desktop view on a small screen (phone or narrow panel): lay the app out as on a 1280px-wide computer screen and shrink it to fit */
+const DESK_W = 1280, DESK_MQ = new Map();
+let NXZ = 1;
+const vw = () => document.documentElement.classList.contains("nx-desk") ? DESK_W : window.innerWidth;
+function deskMQ(text){ return text.split(",").some(p => { let ok = true; p.replace(/\((min|max)-width:\s*(\d+)px\)/g, (m, k, n) => { if(k === "min" ? DESK_W < +n : DESK_W > +n) ok = false; return m; }); return ok; }); }
+function deskRules(rules, force){
+  for(const r of rules){
+    if(r.cssRules && r.media){
+      if(!DESK_MQ.has(r)) DESK_MQ.set(r, r.media.mediaText);
+      const o = DESK_MQ.get(r);
+      if(/-width/.test(o)){ const t = !force ? o : (deskMQ(o) ? o.replace(/\((min|max)-width:\s*\d+px\)/g, "(min-width: 0px)") : "not all"); if(r.media.mediaText !== t) r.media.mediaText = t; }
+      deskRules(r.cssRules, force);
+    }
+  }
+}
+function deskForce(on){
+  const h = document.documentElement, z = on ? Math.min(1, window.innerWidth / DESK_W) : 1, force = on && z < 0.98;
+  if(force === h.classList.contains("nx-desk") && (!force || Math.abs(NXZ - z) < 0.001)) return;
+  h.classList.toggle("nx-desk", force);
+  h.style.zoom = force ? String(z) : ""; NXZ = force ? z : 1;
+  for(const ss of document.styleSheets){ let rs = null; try{ rs = ss.cssRules; }catch(e){} if(rs) deskRules(rs, force); }
+}
 function applyLayout(){
   if(layoutOwnedByPage()) return;
   const v = ls.get("nx-layout2") || "wide", h = document.documentElement;
-  h.classList.toggle("nx-wide", v === "wide"); h.classList.toggle("nx-mobile", v === "mobile");
+  h.classList.toggle("nx-wide", v === "wide" || v === "desktop"); h.classList.toggle("nx-mobile", v === "mobile");
+  deskForce(v === "desktop");
 }
 applyLayout(); window.addEventListener("resize", applyLayout);
 /* desktop-view link: not on the directors' copy (it would open the owner's app) */
@@ -608,14 +631,15 @@ applyTheme(); try{ matchMedia("(prefers-color-scheme: light)").addEventListener(
 const layoutNow = () => window.nxDir && window.nxDir.getLayout ? window.nxDir.getLayout() : (ls.get("nx-layout2") || "wide");
 function setLayoutMode(v){ if(window.nxDir && window.nxDir.setLayout) window.nxDir.setLayout(v); else { ls.set("nx-layout2", v); applyLayout(); } }
 function displaySheet(){
-  const t = themeNow(), l = layoutNow(), small = window.innerWidth < 700;
+  const t = themeNow(), l = layoutNow(), small = vw() < 700;
   const opt = (act, val, cur, label) => `<button type="button" data-act="${act}" data-v="${val}" aria-pressed="${cur === val}">${label}</button>`;
   $("#sheetroot").innerHTML = `<div class="sheet-bg" id="sheetbg"><div class="sheet" role="dialog" aria-modal="true" aria-label="Display">
     <div class="spread"><h3 style="margin:0">Display</h3><button class="btn small" type="button" data-act="close">Close</button></div>
     <div class="stack"><div class="eyebrow">Appearance</div>
       <div class="seg">${opt("settheme","light",t,"Light mode")}${opt("settheme","dark",t,"Dark mode")}${opt("settheme","auto",t,"Same as device")}</div></div>
     <div class="stack"><div class="eyebrow">Layout</div>
-      <div class="seg">${opt("setlayout","wide",l,"Full screen")}${opt("setlayout","mobile",l,"Phone mode")}</div>
+      <div class="seg">${opt("setlayout","wide",l,"Full screen")}${opt("setlayout","desktop",l,"Desktop view")}${opt("setlayout","mobile",l,"Phone mode")}</div>
+      <p class="note" style="margin:0">Desktop view shows the computer layout on a phone or narrow window, shrunk to fit – zoom in with two fingers to read.</p>
       ${small ? '<p class="note" style="margin:0">On a phone the app always fits the screen; this choice matters on a computer or tablet.</p>' : '<p class="note" style="margin:0">Phone mode shows a phone-width column, even on a large screen.</p>'}</div>
     ${/(^|\.)github\.io$/.test(location.hostname) ? '' : `<div class="stack"><div class="eyebrow">Desktop view</div>
       <a class="btn primary" href="https://claude.ai/artifact/CVZhh5K5EHdVubUsWgxMfX" target="_blank" rel="noopener" style="text-decoration:none;text-align:center">Open full screen in a new tab</a>
@@ -2696,7 +2720,7 @@ function costCurve(list){
   // list: [{name, budget, rows:[{m,a}], color}]
   list = list.filter(x => Array.isArray(x.rows) && x.rows.length); if(!list.length) return "";
   const ms = [...new Set(list.flatMap(x => x.rows.map(r => r.m)))].sort();
-  const wide = window.innerWidth > 1000 && document.documentElement.classList.contains("nx-wide");
+  const wide = vw() > 1000 && document.documentElement.classList.contains("nx-wide");
   const W = wide ? 1240 : 680, H = wide ? 300 : 230, L = 56, R = 14, Tp = 18, B = 26;
   const cum = list.map(x => { let c = 0; const map = {}; x.rows.forEach(r => map[r.m] = N(r.a)); return ms.map(m => (c += map[m] || 0)); });
   const mx = Math.max(...list.map(x => x.budget || 0), ...cum.map(c => c[c.length-1]), 1) * 1.05;
@@ -3750,7 +3774,7 @@ function go(v, f){
 const HOST = { on:false, top:0, bottom:0, strips:null, io:null, vis:new Map() };
 function hostPlace(){
   if(!HOST.on) return;
-  const sy = window.scrollY || 0, top = HOST.top + sy, bot = (HOST.bottom || window.innerHeight) + sy, h = Math.max(0, bot - top);
+  const sy = window.scrollY || 0, top = (HOST.top + sy) / NXZ, bot = ((HOST.bottom || window.innerHeight) + sy) / NXZ, h = Math.max(0, bot - top);
   const nav = document.querySelector("nav.tabs"), fab = $("#fab");
   if(nav) nav.style.top = (bot - nav.offsetHeight) + "px";
   if(fab) fab.style.top = (bot - (nav ? nav.offsetHeight : 58) - 20 - fab.offsetHeight) + "px";
@@ -3777,7 +3801,7 @@ function hostStrips(){
   if(!HOST.strips){ HOST.strips = document.createElement("div"); HOST.strips.className = "nx-strips"; HOST.strips.setAttribute("aria-hidden","true"); document.body.appendChild(HOST.strips); }
   /* measure the page without the strips, so they never make the page taller than its content */
   HOST.strips.style.height = "0px";
-  const H = Math.max(document.documentElement.scrollHeight, window.innerHeight), n = Math.ceil(H / 40);
+  const H = Math.max(document.documentElement.scrollHeight, window.innerHeight) / NXZ, n = Math.ceil(H / 40);
   HOST.strips.style.height = H + "px";
   if(HOST.strips.children.length === n) return;
   if(HOST.io) HOST.io.disconnect(); HOST.vis.clear();
@@ -4173,6 +4197,7 @@ document.addEventListener("click", e => {
     case "packx": { const pk = document.querySelector("#view .pack"); if(!pk || !dl) return; const bl = packModel(pk), nm = `Nexus monthly pack - ${mName(ui.packM)}`;
       (async () => { try{ await dl.save({ filename: nm + (t.dataset.k === "pdf" ? ".pdf" : ".xlsx"), data: t.dataset.k === "pdf" ? packPDF(bl, `Monthly management pack \u00b7 ${mName(ui.packM)}`) : packXLSX(bl, nm) }); }catch(e){ if(!(e && e.code === "declined")){ console.error(e); toast("Couldn't prepare the file."); } } })(); return; }
     case "layout": setLayoutMode(layoutNow() === "wide" ? "mobile" : "wide"); render(); return;
+    case "desktop": { const on = layoutNow() !== "desktop"; setLayoutMode(on ? "desktop" : "wide"); render(); window.scrollTo(0,0); toast(on ? "Desktop view on – tap the monitor icon again to switch back" : "Desktop view off"); return; }
     case "display": displaySheet(); return;
     case "settheme": ls.set("nx-theme", d.v); applyTheme(); displaySheet(); return;
     case "setlayout": setLayoutMode(d.v); closeSheetSilently(); render(); displaySheet(); return;
