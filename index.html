@@ -1330,8 +1330,8 @@ function taxStatusChip(t){
   return chip(t.status || "To do");
 }
 function viewTax(){
-  const sub = ["vat","sscl","ret"].includes(ui.tSub) ? ui.tSub : "dl";
-  return `${exampleBanner()}<h2>Tax compliance</h2>${subSeg("tsub", sub, [["dl","Deadlines"],["vat","VAT workings"],["sscl","SSCL workings"],["ret","VAT & SSCL returns"]])}` + (sub === "vat" ? viewVat() : sub === "sscl" ? viewSscl() : sub === "ret" ? viewReturns() : viewTaxDeadlines());
+  const sub = ["vat","sscl","cust","ret"].includes(ui.tSub) ? ui.tSub : "dl";
+  return `${exampleBanner()}<h2>Tax compliance</h2>${subSeg("tsub", sub, [["dl","Deadlines"],["vat","VAT workings"],["sscl","SSCL workings"],["cust","Customer summary"],["ret","VAT & SSCL returns"]])}` + (sub === "vat" ? viewVat() : sub === "sscl" ? viewSscl() : sub === "cust" ? viewCust() : sub === "ret" ? viewReturns() : viewTaxDeadlines());
 }
 function viewTaxDeadlines(){
   const f = ui.taxF;
@@ -2564,6 +2564,70 @@ async function ssclExport(){
     add("Receipts", [["#","Date","Customer","Receipt","Project","Unit","Received","Land","Value of supply","SSCL 2.5%"]].concat(S.o.map((l,i) => [i+1, l.d, l.c, l.ref, l.proj||"", l.unit||"", N(l.gross), N(l.land), N(l.value), N(l.sscl)])).concat([["","","Total","","","",t.gross,t.land,t.value,t.sscl]]), [4,11,32,14,14,6,16,14,16,13]);
     await dl.save({ filename:`SSCL workings ${mName(m)}.xlsx`, data: new Uint8Array(X.write(wb, { bookType:"xlsx", type:"array" })) });
   }catch(e){ if(!(e && e.code === "declined")) toast("Couldn't prepare the file."); }
+}
+
+/* ---------- Customer VAT & SSCL summary: each unit's contract VAT/SSCL against what has been declared and received ---------- */
+const CUST_PROJ = ["26B Nelson","29 St Lawrence"];
+function custRows(proj){
+  const pj = (D.projects || []).find(x => x.name === proj) || {};
+  const rec = {}; (D.recv || []).forEach(r => { if(r.example || r.project !== proj) return; const k = String(r.unit); rec[k] = (rec[k] || 0) + N(r.received); });
+  return (D.units || []).filter(u => u.project === proj && !u.example).sort((a,b) => String(a.unit).localeCompare(String(b.unit), undefined, { numeric:true })).map(u => {
+    const price = N(u.price) || N(u.sqft) * N(u.pricePerSqft), lp = landPctFor(proj, u.unit) || 0;
+    const land = r2(price * lp), value = r2((price - land) / (1 + VAT_R + SSCL_R));
+    const H = u.vatHist || {}, to = H.to || "", L = [];
+    if(H.pre) L.push(Object.assign({ d: H.preTo || "2026-03-31", ref: "To 31 Mar 2026 (reconciliation)", src: "rec" }, H.pre));
+    (H.lines || []).forEach(l => L.push(Object.assign({ src: "hist" }, l)));
+    (D.vat || []).filter(v => !to || v.id > to).sort((a,b) => a.id.localeCompare(b.id)).forEach(v => (v.out || []).forEach(l => { if(l.proj === proj && String(l.unit) === String(u.unit)) L.push(Object.assign({ src: "vat", m: v.id }, l)); }));
+    const sum = k => r2(L.reduce((s,l) => s + N(l[k]), 0));
+    const dg = sum("gross"), dv = sum("vat"), ds = sum("sscl"), used = sum("credit"), received = r2(rec[String(u.unit)] || 0);
+    const credLeft = unitCreditLeft(proj, u.unit), tg = r2(dg - used);
+    const cv = r2(value * VAT_R), cs = r2(value * SSCL_R);
+    const expV = price ? r2(cv * tg / price) : 0, expS = price ? r2(cs * tg / price) : 0;
+    const signed = u.status === "Sold";
+    const issues = [], info = [];
+    if(credLeft > 0) info.push(`VAT credit ${fm2(credLeft)} still to recover from the next receipts`);
+    if(used > 0) info.push(`VAT credit used ${fm2(used)}`);
+    if(!signed && dg > 1) issues.push(["bad", `Declared ${fm2(dg)} but the unit is not marked Sold`]);
+    const gap = r2(dg - received - credLeft);
+    if(signed && Math.abs(gap) >= 1) issues.push(["bad", gap > 0 ? `Declared ${fm2(gap)} more than received` : `${fm2(-gap)} received but not declared`]);
+    if(Math.abs(dv - expV) >= 5) issues.push(["warn", `VAT ${dv > expV ? "over" : "under"}-declared by ${fm2(Math.abs(r2(dv - expV)))} for the amount declared (land share)`]);
+    if(Math.abs(ds - expS) >= 1) issues.push(["warn", `SSCL ${ds > expS ? "over" : "under"}-declared by ${fm2(Math.abs(r2(ds - expS)))}`]);
+    return { u, price, lp, land, value, cv, cs, received, dg, dv, ds, expV, expS, lines: L, signed, issues, info, credLeft, leftV: r2(cv - dv), leftS: r2(cs - ds), leftP: r2(price - received) };
+  });
+}
+function viewCust(){
+  const proj = CUST_PROJ.includes(ui.custP) ? ui.custP : CUST_PROJ[0];
+  const rows = custRows(proj).filter(x => x.price > 0);
+  const T = k => r2(rows.reduce((s,x) => s + x[k], 0));
+  const sold = rows.filter(x => x.signed), unsigned = rows.filter(x => !x.signed && x.received > 0), issues = rows.filter(x => x.issues.length);
+  const hasHist = rows.some(x => x.u.vatHist);
+  const line = l => `<tr><td>${esc(l.src === "rec" ? "To 31 Mar 2026" : fdate(l.d))}<div class="note">${esc([l.ref, l.src === "hist" ? (l.srcm || "monthly workbook") : l.src === "vat" ? "VAT workings " + mName(l.m) : "reconciliation (new method)"].filter(Boolean).join(" · "))}</div></td><td>${fm2(N(l.gross))}</td><td>${fm2(N(l.value))}</td><td>${fm2(N(l.sscl))}</td><td>${fm2(N(l.vat))}</td></tr>`;
+  return `
+  ${subSeg("custp", proj, CUST_PROJ.map(p => [p, p]))}
+  <section class="hero" style="border-left-color:${issues.length ? "var(--warn)" : "var(--good)"}">
+    <div class="eyebrow">${esc(proj)} · VAT & SSCL by customer</div>
+    <div class="big">${issues.length ? issues.length + " to check" : "All agree"}</div>
+    <div class="meta">${sold.length} signed unit${sold.length !== 1 ? "s" : ""}${unsigned.length ? ` · ${unsigned.length} not signed (nothing declared yet)` : ""}. Each signed unit's declared VAT and SSCL should equal its contract VAT and SSCL in the same proportion as the price received.</div>
+  </section>
+  ${!hasHist ? `<div class="card note">The history before October 2026 (reconciliation to 31 Mar 2026 and the Apr–Sep monthly workings) hasn't been loaded for this project yet, so declared figures only include the VAT workings in the app.</div>` : ""}
+  <section class="card stack">
+    <div class="stmt">
+      <div class="hd"><span>${esc(proj)}</span><span>VAT 18%</span><span>SSCL 2.5%</span></div>
+      <div><span>Contract (all units with a price: ${fm2(T("price"))})</span><span>${fm2(T("cv"))}</span><span>${fm2(T("cs"))}</span></div>
+      <div><span>Declared to date on ${fm2(T("dg"))} received</span><span>${fm2(T("dv"))}</span><span>${fm2(T("ds"))}</span></div>
+      <div class="sum"><span>Still to declare (on ${fm2(r2(T("price") - T("received")))} still to come)</span><span>${fm2(r2(T("cv") - T("dv")))}</span><span>${fm2(r2(T("cs") - T("ds")))}</span></div>
+    </div>
+    <p class="note" style="margin:0">Contract VAT and SSCL per unit: price less land (sq.ft × project land rate), ÷ 1.205 = value of supply; VAT 18% and SSCL 2.5% of that. Received comes from the customer schedules.</p>
+  </section>
+  ${issues.length ? `<section class="stack"><h3>To check</h3><div class="list">${issues.map(x => `<div class="item" style="cursor:default;border-left:3px solid ${x.issues.some(i => i[0] === "bad") ? "var(--bad)" : "var(--warn)"}"><div><div class="t">${esc(x.u.unit)} · ${esc(x.u.customer || "")}</div><div class="d">${x.issues.map(i => esc(i[1])).join(" · ")}</div></div></div>`).join("")}</div></section>` : ""}
+  <section class="stack"><h3>By customer</h3><div class="card" style="padding:0"><div class="scroll"><table class="qt"><thead><tr><th>Unit · customer</th><th>Price</th><th>Received</th><th>Declared</th><th>Contract VAT</th><th>VAT declared</th><th>VAT to declare</th><th>Contract SSCL</th><th>SSCL declared</th><th>SSCL to declare</th></tr></thead><tbody>
+    ${rows.map(x => `<tr><td>${esc(x.u.unit)} · ${esc(x.u.customer || "—")}<div class="note">${x.signed ? "" : "Not signed · "}land ${(x.lp*100).toFixed(3)}%${x.issues.length ? " · " + x.issues.map(i => esc(i[1])).join(" · ") : x.signed && x.dg ? " · agrees" : ""}${x.info.length ? " · " + x.info.map(esc).join(" · ") : ""}</div></td><td>${fm2(x.price)}</td><td>${fm2(x.received)}</td><td>${fm2(x.dg)}</td><td>${fm2(x.cv)}</td><td>${fm2(x.dv)}</td><td>${fm2(x.leftV)}</td><td>${fm2(x.cs)}</td><td>${fm2(x.ds)}</td><td>${fm2(x.leftS)}</td></tr>`).join("")}
+    <tr class="tot"><td>Total</td><td>${fm2(T("price"))}</td><td>${fm2(T("received"))}</td><td>${fm2(T("dg"))}</td><td>${fm2(T("cv"))}</td><td>${fm2(T("dv"))}</td><td>${fm2(r2(T("cv") - T("dv")))}</td><td>${fm2(T("cs"))}</td><td>${fm2(T("ds"))}</td><td>${fm2(r2(T("cs") - T("ds")))}</td></tr>
+  </tbody></table></div></div></section>
+  <section class="stack"><h3>Declared by customer</h3>
+    ${rows.filter(x => x.lines.length).map(x => `<details class="card" style="padding:12px 14px"><summary><b>${esc(x.u.unit)} · ${esc(x.u.customer || "")}</b> <span class="note">${x.lines.length} line${x.lines.length !== 1 ? "s" : ""} · VAT ${fm2(x.dv)} · SSCL ${fm2(x.ds)}</span></summary>
+      <div class="scroll" style="margin-top:8px"><table><thead><tr><th>Date</th><th>Received</th><th>Value of supply</th><th>SSCL</th><th>VAT</th></tr></thead><tbody>${x.lines.map(line).join("")}<tr class="tot"><td>Total</td><td>${fm2(x.dg)}</td><td>${fm2(r2(x.lines.reduce((s,l) => s + N(l.value), 0)))}</td><td>${fm2(x.ds)}</td><td>${fm2(x.dv)}</td></tr></tbody></table></div></details>`).join("")}
+  </section>`;
 }
 
 /* ================= dashboard, search, alerts, budget charts, monthly pack ================= */
@@ -4211,6 +4275,7 @@ document.addEventListener("click", e => {
   if(d.pf){ ui.payF = d.pf; render(); return; }
   if(d.tf){ ui.taxF = d.tf; render(); return; }
   if(d.tsub){ ui.tSub = d.tsub; render(); window.scrollTo(0,0); return; }
+  if(d.custp){ ui.custP = d.custp; render(); return; }
   if(d.vpk){ ui.vatPaste.kind = d.vpk; ui.vatPaste.msg = ""; render(); return; }
   if(d.rep){ if(sheet) closeSheet(); if(d.rep === "units"){ ui.view = "recv"; ui.sSub = "units"; ui.proj = null; render(); window.scrollTo(0,0); return; } ui.rep = d.rep; ui.proj = null; ui.view = "reports"; render(); window.scrollTo(0,0); return; }
   if(d.fy){ ui.fy = d.fy; render(); return; }
