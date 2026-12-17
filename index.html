@@ -2625,7 +2625,7 @@ function viewCust(){
     <tr class="tot"><td>Total</td><td>${fm2(T("price"))}</td><td>${fm2(T("received"))}</td><td>${fm2(T("dg"))}</td><td>${fm2(T("cv"))}</td><td>${fm2(T("dv"))}</td><td>${fm2(r2(T("cv") - T("dv")))}</td><td>${fm2(T("cs"))}</td><td>${fm2(T("ds"))}</td><td>${fm2(r2(T("cs") - T("ds")))}</td></tr>
   </tbody></table></div></div></section>
   <section class="stack"><h3>Declared by customer</h3>
-    ${rows.filter(x => x.lines.length).map(x => `<details class="card" style="padding:12px 14px"><summary><b>${esc(x.u.unit)} · ${esc(x.u.customer || "")}</b> <span class="note">${x.lines.length} line${x.lines.length !== 1 ? "s" : ""} · VAT ${fm2(x.dv)} · SSCL ${fm2(x.ds)}</span></summary>
+    ${rows.filter(x => x.lines.length).map(x => `<details class="card" style="padding:12px 14px"><summary><b class="crt" style="font-size:inherit;color:inherit">${esc(proj)} ${esc(x.u.unit)} · ${esc(x.u.customer || "")}</b> <span class="note">${x.lines.length} line${x.lines.length !== 1 ? "s" : ""} · VAT ${fm2(x.dv)} · SSCL ${fm2(x.ds)}</span></summary>
       <div class="scroll" style="margin-top:8px"><table><thead><tr><th>Date</th><th>Received</th><th>Value of supply</th><th>SSCL</th><th>VAT</th></tr></thead><tbody>${x.lines.map(line).join("")}<tr class="tot"><td>Total</td><td>${fm2(x.dg)}</td><td>${fm2(r2(x.lines.reduce((s,l) => s + N(l.value), 0)))}</td><td>${fm2(x.ds)}</td><td>${fm2(x.dv)}</td></tr></tbody></table></div></details>`).join("")}
   </section>`;
 }
