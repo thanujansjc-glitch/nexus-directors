@@ -1330,8 +1330,8 @@ function taxStatusChip(t){
   return chip(t.status || "To do");
 }
 function viewTax(){
-  const sub = ["vat","ret"].includes(ui.tSub) ? ui.tSub : "dl";
-  return `${exampleBanner()}<h2>Tax compliance</h2>${subSeg("tsub", sub, [["dl","Deadlines"],["vat","VAT workings"],["ret","VAT & SSCL returns"]])}` + (sub === "vat" ? viewVat() : sub === "ret" ? viewReturns() : viewTaxDeadlines());
+  const sub = ["vat","sscl","ret"].includes(ui.tSub) ? ui.tSub : "dl";
+  return `${exampleBanner()}<h2>Tax compliance</h2>${subSeg("tsub", sub, [["dl","Deadlines"],["vat","VAT workings"],["sscl","SSCL workings"],["ret","VAT & SSCL returns"]])}` + (sub === "vat" ? viewVat() : sub === "sscl" ? viewSscl() : sub === "ret" ? viewReturns() : viewTaxDeadlines());
 }
 function viewTaxDeadlines(){
   const f = ui.taxF;
@@ -2489,6 +2489,67 @@ function viewVat(){
     </div>
     <p class="note" style="margin:0">${q.map(x => `${MON[+x.slice(5)-1]}: ${vatDoc(x) ? "workings in" : "not loaded"}`).join(" · ")}. Return due 30 ${MON[+mNext(q[2]).slice(5)-1]} ${mNext(q[2]).slice(0,4)}; payments counted only when the month's VAT payment is marked Paid.</p>
   </section>`;
+}
+
+/* ---------- SSCL workings: 2.5% on the value of supply (from the VAT workings' output lines) ---------- */
+function ssclData(m){
+  const v = vatDoc(m), t = vatTotals(v), o = (v && v.out) || [], it = vatTaxItem(m, "SSCL");
+  return { m, v, t, o, it, paid: it && it.status === "Paid" ? N(it.amount) : 0 };
+}
+function viewSscl(){
+  if(!ui.vatM) ui.vatM = mPrev(T.slice(0,7));
+  const m = ui.vatM, S = ssclData(m), t = S.t, o = S.o, si = S.it, closed = isClosed(m);
+  const due = `20 ${MON[+mNext(m).slice(5)-1]} ${mNext(m).slice(0,4)}`;
+  const st = !S.v ? "" : !si ? `<span class="note">No SSCL payment item in the tax list</span>`
+    : si.status === "Paid" ? (Math.abs(N(si.amount) - t.sscl) < 1 ? chip(`Paid ${fdate(si.doneDate)} · agrees`, "good") : chip(`Paid ${fm2(N(si.amount))} · differs by ${fm2(r2(N(si.amount) - t.sscl))}`, "bad"))
+    : Math.abs(N(si.amount) - t.sscl) < 1 ? chip("In tax list · not paid yet", "warn") : chip(N(si.amount) ? `Tax list ${fm2(N(si.amount))}` : "Not in tax list yet", "warn");
+  const P = {}; o.forEach(l => { const k = l.proj || "Other"; const p = P[k] || (P[k] = { n:0, gross:0, land:0, value:0, sscl:0 }); p.n++; p.gross += N(l.gross); p.land += N(l.land); p.value += N(l.value); p.sscl += N(l.sscl); });
+  const off = o.map((l,i) => ({ l, i, exp: r2(N(l.value) * SSCL_R) })).filter(x => Math.abs(x.exp - N(x.l.sscl)) > 0.05);
+  const q = QTR(m), Q = q.map(ssclData);
+  const qv = r2(Q.reduce((s,x) => s + x.t.value, 0)), qs = r2(Q.reduce((s,x) => s + x.t.sscl, 0)), qp = r2(Q.reduce((s,x) => s + x.paid, 0));
+  const qlbl = `${MON[+q[0].slice(5)-1]} to ${MON[+q[2].slice(5)-1]} ${q[2].slice(0,4)}`;
+  const ret = D.tax.find(x => x.taxType === "SSCL" && /return/i.test(x.item||"") && String(x.item||"").includes(qlbl));
+  const lineS = (l,i) => `<tr><td>${i+1}. ${esc(l.c)}<div class="note">${esc([fdate(l.d), l.ref, [l.proj, l.unit].filter(Boolean).join(" ")].filter(Boolean).join(" · "))}</div></td><td>${fm2(N(l.gross))}</td><td>${fm2(N(l.land))}</td><td>${fm2(N(l.value))}</td><td>${fm2(N(l.sscl))}</td></tr>`;
+  return `
+  <div class="spread" style="align-items:center"><button class="btn small" data-act="vatm" data-m="${mPrev(m)}" aria-label="Previous month">‹</button><h3 style="margin:0">${mName(m)}${closed ? " " + chip("Closed") : ""}</h3><button class="btn small" data-act="vatm" data-m="${mNext(m)}" aria-label="Next month">›</button></div>
+  <section class="hero" style="border-left-color:${si && si.status === "Paid" ? "var(--good)" : t.sscl > 0 ? "var(--warn)" : "var(--good)"}">
+    <div class="eyebrow">SSCL payable · due ${due}</div>
+    <div class="big">LKR ${fm2(t.sscl)}</div>
+    <div class="meta">${S.v ? `2.5% of value of supply ${fm2(t.value)} (${o.length} receipt${o.length !== 1 ? "s" : ""})` : "No VAT workings for this month yet – SSCL is worked out from the output lines in VAT workings."}</div>
+  </section>
+  ${S.v ? `<section class="card stack">
+    <div class="stmt one">
+      <div class="hd"><span>SSCL calculation</span><span>LKR</span></div>
+      <div><span>Cash received from customers</span><span>${fm2(t.gross)}</span></div>
+      <div class="ind"><span>Less land value excluded</span><span>(${fm2(t.land)})</span></div>
+      <div class="ind"><span>Less VAT 18% included</span><span>(${fm2(t.vat)})</span></div>
+      <div class="ind"><span>Less SSCL 2.5% included</span><span>(${fm2(t.sscl)})</span></div>
+      <div class="sum"><span>Value of supply (liable turnover)</span><span>${fm2(t.value)}</span></div>
+      <div class="sum"><span>SSCL payable × 2.5%<div style="margin-top:4px;font-weight:400">${st}</div></span><span>${fm2(t.sscl)}</span></div>
+    </div>
+    ${Object.keys(P).length ? `<div class="scroll"><table><thead><tr><th>Project</th><th>Receipts</th><th>Received</th><th>Value of supply</th><th>SSCL</th></tr></thead><tbody>${Object.entries(P).map(([k,p]) => `<tr><td>${esc(k)}</td><td>${p.n}</td><td>${fm2(r2(p.gross))}</td><td>${fm2(r2(p.value))}</td><td>${fm2(r2(p.sscl))}</td></tr>`).join("")}<tr class="tot"><td>Total</td><td>${o.length}</td><td>${fm2(t.gross)}</td><td>${fm2(t.value)}</td><td>${fm2(t.sscl)}</td></tr></tbody></table></div>` : ""}
+    ${off.length ? `<p class="note" style="margin:0;color:var(--warn)">SSCL is not 2.5% of the value of supply on ${off.length} line${off.length > 1 ? "s" : ""}: ${off.map(x => `${x.i+1}. ${esc(x.l.c)} (${fm2(N(x.l.sscl))}, expected ${fm2(x.exp)})`).join("; ")}.</p>` : `<p class="note" style="margin:0">Every line's SSCL is 2.5% of its value of supply.</p>`}
+    <div class="row">${dl ? `<button class="btn small" data-act="ssclxl">Download Excel workings</button>` : ""}<button class="btn small" data-tsub="vat">Open VAT workings</button></div>
+  </section>` : ""}
+  <section class="card stack"><div class="spread"><h3>Quarterly SSCL · ${qName(m)}</h3>${chip(Q.filter(x => x.v).length + " of 3 months", Q.every(x => x.v) ? "good" : "")}</div>
+    <div class="scroll"><table><thead><tr><th>Month</th><th>Value of supply</th><th>SSCL</th><th>Paid</th><th>Still to pay</th></tr></thead><tbody>
+      ${Q.map(x => `<tr><td>${mName(x.m)}${x.v ? "" : ` <span class="note">not loaded</span>`}<div class="note">${x.it ? (x.it.status === "Paid" ? `paid ${fdate(x.it.doneDate)}` : `due ${fdate(x.it.dueDate)}`) : "no payment item"}</div></td><td>${fm2(x.t.value)}</td><td>${fm2(x.t.sscl)}</td><td>${fm2(x.paid)}</td><td>${fm2(r2(x.t.sscl - x.paid))}</td></tr>`).join("")}
+      <tr class="tot"><td>Quarter</td><td>${fm2(qv)}</td><td>${fm2(qs)}</td><td>${fm2(qp)}</td><td>${fm2(r2(qs - qp))}</td></tr></tbody></table></div>
+    <p class="note" style="margin:0">Liability for the return: liable turnover ${fm2(qv)} × 2.5% = ${fm2(qs)}, less monthly payments ${fm2(qp)} (counted when marked Paid in the tax list).${ret ? ` Return: ${esc(ret.item)} – ${ret.status === "Filed" ? "filed " + fdate(ret.doneDate) : "due " + fdate(ret.dueDate)}.` : ""}</p>
+  </section>
+  ${o.length ? `<section class="stack"><h3>SSCL by receipt</h3><div class="card" style="padding:0"><div class="scroll"><table class="qt"><thead><tr><th>Customer</th><th>Received</th><th>Land</th><th>Value of supply</th><th>SSCL 2.5%</th></tr></thead><tbody>${o.map(lineS).join("")}
+    <tr class="tot"><td>Total</td><td>${fm2(t.gross)}</td><td>${fm2(t.land)}</td><td>${fm2(t.value)}</td><td>${fm2(t.sscl)}</td></tr></tbody></table></div></div></section>` : ""}`;
+}
+async function ssclExport(){
+  if(!dl){ toast("Downloads aren't available here"); return; }
+  const m = ui.vatM, S = ssclData(m), t = S.t, q = QTR(m).map(ssclData);
+  try{
+    const X = await loadXLSX(), wb = X.utils.book_new();
+    const add = (name, aoa, w) => { const ws = X.utils.aoa_to_sheet(aoa); ws["!cols"] = aoa[0].map((_,i) => ({ wch: (w && w[i]) || 16 })); X.utils.book_append_sheet(wb, ws, name); };
+    add("Summary", [[`SSCL calculation – ${mName(m)}`,""],["Nexus Property Developers (Pvt) Ltd · TIN 114446548",""],[],["Cash received from customers", t.gross],["Less land value excluded", t.land],["Less VAT 18% included", t.vat],["Less SSCL 2.5% included", t.sscl],["Value of supply (liable turnover)", t.value],[],["SSCL payable (2.5%)", t.sscl],["Paid", S.paid],[],[`Quarter ${qName(m)}`,""],["Month","Value of supply","SSCL","Paid"]].concat(q.map(x => [mName(x.m), x.t.value, x.t.sscl, x.paid])), [40,18,16,16]);
+    add("Receipts", [["#","Date","Customer","Receipt","Project","Unit","Received","Land","Value of supply","SSCL 2.5%"]].concat(S.o.map((l,i) => [i+1, l.d, l.c, l.ref, l.proj||"", l.unit||"", N(l.gross), N(l.land), N(l.value), N(l.sscl)])).concat([["","","Total","","","",t.gross,t.land,t.value,t.sscl]]), [4,11,32,14,14,6,16,14,16,13]);
+    await dl.save({ filename:`SSCL workings ${mName(m)}.xlsx`, data: new Uint8Array(X.write(wb, { bookType:"xlsx", type:"array" })) });
+  }catch(e){ if(!(e && e.code === "declined")) toast("Couldn't prepare the file."); }
 }
 
 /* ================= dashboard, search, alerts, budget charts, monthly pack ================= */
@@ -4211,6 +4272,7 @@ document.addEventListener("click", e => {
     case "vatadd": vatAddReceipt(+t.dataset.i); return;
     case "vattax": vatPushToTax(); return;
     case "vatxl": vatExport(); return;
+    case "ssclxl": ssclExport(); return;
     case "scancam": $("#scan-cam").click(); return;
     case "scanpick": $("#scan-pick").click(); return;
     case "scanrm": { const i = +t.dataset.i, p = scanUI.pages[i]; if(p && p.url) URL.revokeObjectURL(p.url); scanUI.pages.splice(i,1); render(); return; }
