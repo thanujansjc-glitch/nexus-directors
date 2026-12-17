@@ -1362,8 +1362,8 @@ const qName = m => { const q = QTR(m); return `${MON[+q[0].slice(5)-1]}–${MON[
 const dmyIso = s => { const x = String(s||"").trim().match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/); if(!x) return ""; return `${x[3]}-${x[2].padStart(2,"0")}-${x[1].padStart(2,"0")}`; };
 function vatTotals(v){
   const o = (v && v.out) || [], i = (v && v.in) || [];
-  const t = { gross:0, land:0, value:0, sscl:0, vat:0, iv:0, ivat:0, ig:0, hv:0, hvat:0 };
-  o.forEach(l => { t.gross += N(l.gross); t.land += N(l.land); t.value += N(l.value); t.sscl += N(l.sscl); t.vat += N(l.vat); });
+  const t = { gross:0, land:0, credit:0, value:0, sscl:0, vat:0, iv:0, ivat:0, ig:0, hv:0, hvat:0 };
+  o.forEach(l => { t.gross += N(l.gross); t.land += N(l.land); t.credit += N(l.credit); t.value += N(l.value); t.sscl += N(l.sscl); t.vat += N(l.vat); });
   i.forEach(l => { t.iv += N(l.value); t.ivat += N(l.vat); t.ig += N(l.gross); if(l.imp){ t.hv += N(l.value); t.hvat += N(l.vat); } });
   t.bf = N(v && v.bf); t.net = t.vat - t.ivat - t.bf;
   Object.keys(t).forEach(k => t[k] = r2(t[k])); return t;
@@ -1391,6 +1391,13 @@ function landPctHist(proj, unit){
   return null;
 }
 function splitReceipt(gross, landPct){ const land = r2(gross * landPct); const value = r2((gross - land) / (1 + VAT_R + SSCL_R)); return { land, value, sscl: r2(value * SSCL_R), vat: r2(value * VAT_R) }; }
+/* VAT credit on a unit (unit.vatCredit.gross): receipts over-declared earlier. Later receipts up to that amount are added to output VAT with no VAT or SSCL, until it is used up. */
+function unitCreditLeft(proj, unit){
+  const u = unitOf(proj, unit), c = u && u.vatCredit ? N(u.vatCredit.gross) : 0; if(!(c > 0)) return 0;
+  let used = 0; (D.vat || []).forEach(v => (v.out || []).forEach(l => { if(l.proj === proj && String(l.unit) === String(unit)) used += N(l.credit); }));
+  return r2(Math.max(0, c - used));
+}
+function creditSplit(gross, pct, cr){ if(!(cr > 0)) return splitReceipt(gross, pct); return Object.assign(splitReceipt(r2(gross - cr), pct), { credit: cr, note: `VAT credit: ${fm2(cr)} not taxed (over-declared earlier)` }); }
 /* ---------- automatic output VAT: receipts from signed customers, land share per unit ---------- */
 const isSigned = u => !!u && u.status === "Sold";
 function autoOutput(m){
@@ -1402,8 +1409,13 @@ function autoOutput(m){
     const merge = arr => { const o = {}; arr.forEach(x => { const k = x.no ? "n" + x.no : "d" + x.date + "|" + g.customer; if(o[k]) o[k].amount = r2(o[k].amount + x.amount); else o[k] = Object.assign({}, x); }); return Object.values(o); };
     if(!isSigned(u)){ merge(inM).forEach(x => skipped.push(Object.assign({ project:g.project, unit:g.unit }, x))); return; }
     const pct = landPctFor(g.project, g.unit);
+    const have = new Set(((vatDoc(m) || {}).out || []).map(outKey));
+    let credLeft = unitCreditLeft(g.project, g.unit);
     const push = (d, ref, gross, cust, note) => { if(!(gross > 0)) return; if(pct == null){ noRate.push({ project:g.project, unit:g.unit, ref, gross }); return; }
-      lines.push(Object.assign({ d, c:cust, ref, proj:g.project, unit:g.unit, gross, auto:true }, note ? { note } : {}, splitReceipt(gross, pct))); };
+      const base = { d, c:cust, ref, proj:g.project, unit:g.unit, gross, auto:true };
+      let cr = 0; if(credLeft > 0 && !have.has(outKey(base))){ cr = r2(Math.min(credLeft, gross)); credLeft = r2(credLeft - cr); }
+      const sp = creditSplit(gross, pct, cr), nt = [note, sp.note].filter(Boolean).join(" · "); delete sp.note;
+      lines.push(Object.assign(base, nt ? { note: nt } : {}, sp)); };
     const sd = String(u.signedDate || "");
     if(sd && sd.slice(0,7) === m){
       const before = g.rc.filter(x => x.date < sd), tot = r2(before.reduce((t,x) => t + x.amount, 0));
@@ -1448,11 +1460,11 @@ function vatChecks(m, v){
   o.forEach((l,i) => { const n = i+1, bad = [];
     if(Math.abs(r2(N(l.value)*SSCL_R) - N(l.sscl)) > 0.02) bad.push(`SSCL ${fm2(N(l.sscl))} should be ${fm2(r2(N(l.value)*SSCL_R))}`);
     if(Math.abs(r2(N(l.value)*VAT_R) - N(l.vat)) > 0.02) bad.push(`VAT ${fm2(N(l.vat))} should be ${fm2(r2(N(l.value)*VAT_R))}`);
-    if(Math.abs(N(l.value)+N(l.sscl)+N(l.vat)+N(l.land) - N(l.gross)) > 0.02) bad.push(`value + SSCL + VAT + land = ${fm2(N(l.value)+N(l.sscl)+N(l.vat)+N(l.land))}, receipt is ${fm2(N(l.gross))}`);
+    if(Math.abs(N(l.value)+N(l.sscl)+N(l.vat)+N(l.land)+N(l.credit) - N(l.gross)) > 0.02) bad.push(`value + SSCL + VAT + land${N(l.credit) ? " + VAT credit" : ""} = ${fm2(N(l.value)+N(l.sscl)+N(l.vat)+N(l.land)+N(l.credit))}, receipt is ${fm2(N(l.gross))}`);
     if(l.d && l.d.slice(0,7) !== m) bad.push(`dated ${fdate(l.d)}, outside ${mName(m)}`);
     if(bad.length) C.push(["bad", `Output line ${n} · ${l.c}`, bad.join("; ")]); });
   // land % consistent per unit
-  const lp = {}; o.forEach(l => { if(!l.unit || !N(l.gross)) return; const k = l.proj+" "+l.unit, p = N(l.land)/N(l.gross); (lp[k] = lp[k] || []).push(p); });
+  const lp = {}; o.forEach(l => { const tg = N(l.gross) - N(l.credit); if(!l.unit || !(tg > 0)) return; const k = l.proj+" "+l.unit, p = N(l.land)/tg; (lp[k] = lp[k] || []).push(p); });
   Object.entries(lp).forEach(([k,ps]) => { if(Math.max(...ps) - Math.min(...ps) > 0.0005) C.push(["warn", `Land share differs within ${k}`, ps.map(p => (p*100).toFixed(3)+"%").join(" vs ") + " – one unit should use one land %."]); });
   // against the app's receipts
   const rc = appReceipts(m), used = new Set();
@@ -1549,7 +1561,7 @@ async function vatAddReceipt(idx){
   const m = ui.vatM, x = (ui._vatMissing || [])[idx]; if(!x) return;
   const pct = landPctFor(x.project, x.unit);
   if(pct == null){ toast(`No land % on file for ${x.project} ${x.unit} yet – paste the line from your schedule instead.`); return; }
-  const sp = splitReceipt(x.amount, pct);
+  const sp = creditSplit(x.amount, pct, r2(Math.min(unitCreditLeft(x.project, x.unit), x.amount)));
   const v = vatDoc(m), rows = ((v && v.out) || []).concat([Object.assign({ d:x.date, c:x.customer, ref:x.no || (x.ref||""), proj:x.project, unit:x.unit, gross:x.amount }, sp)]).sort((a,b) => String(a.d).localeCompare(String(b.d)));
   await vatSave(m, { out: rows }, `Added receipt ${x.no || ""} ${x.customer} ${fm2(x.amount)} (land ${(pct*100).toFixed(3)}%)`);
 }
@@ -2418,7 +2430,7 @@ function viewVat(){
   const paid = r2(q.reduce((s,x) => { const it = vatTaxItem(x, "VAT"); return s + (it && it.status === "Paid" ? N(it.amount) : 0); }, 0));
   const ret = D.tax.find(x => x.taxType === "VAT" && /return/i.test(x.item||"") && x.period === MON[+q[2].slice(5)-1] + " " + q[2].slice(0,4));
   const box16 = Math.max(0, qs("vat") - qs("ivat") - N((vatDoc(q[0])||{}).bf));
-  const lineO = (l,i) => `<tr><td>${i+1}. ${esc(l.c)}<div class="note">${esc([fdate(l.d), l.ref, [l.proj, l.unit].filter(Boolean).join(" ")].filter(Boolean).join(" · "))}${N(l.gross) ? ` · land ${(N(l.land)/N(l.gross)*100).toFixed(3)}%` : ""}</div></td><td>${fm2(N(l.gross))}</td><td>${fm2(N(l.land))}</td><td>${fm2(N(l.value))}</td><td>${fm2(N(l.sscl))}</td><td>${fm2(N(l.vat))}</td>${can ? `<td><button class="btn small" type="button" data-act="vatrm" data-k="out" data-i="${i}" aria-label="Remove line ${i+1}">×</button></td>` : ""}</tr>`;
+  const lineO = (l,i) => `<tr><td>${i+1}. ${esc(l.c)}<div class="note">${esc([fdate(l.d), l.ref, [l.proj, l.unit].filter(Boolean).join(" ")].filter(Boolean).join(" · "))}${N(l.gross) - N(l.credit) ? ` · land ${(N(l.land)/(N(l.gross) - N(l.credit))*100).toFixed(3)}%` : ""}${N(l.credit) ? ` · VAT credit ${fm2(N(l.credit))} not taxed` : ""}</div></td><td>${fm2(N(l.gross))}</td><td>${fm2(N(l.land))}</td><td>${fm2(N(l.value))}</td><td>${fm2(N(l.sscl))}</td><td>${fm2(N(l.vat))}</td>${can ? `<td><button class="btn small" type="button" data-act="vatrm" data-k="out" data-i="${i}" aria-label="Remove line ${i+1}">×</button></td>` : ""}</tr>`;
   const lineI = (l,i) => `<tr><td>${i+1}. ${esc(l.s)}<div class="note">${esc([fdate(l.d), l.ref, l.vatNo ? "VAT " + l.vatNo : ""].filter(Boolean).join(" · "))}${l.src === "scan" ? " · from photo" : ""}</div>${can ? `<button class="btn small" type="button" data-act="vatimp" data-i="${i}" style="margin-top:4px;padding:2px 8px;font-size:11px">${l.imp ? "Import · change to local" : "Local · mark as import"}</button>` : l.imp ? chip("Import") : ""}</td><td>${fm2(N(l.value))}</td><td>${fm2(N(l.vat))}</td><td>${fm2(N(l.gross))}</td>${can ? `<td><button class="btn small" type="button" data-act="vatrm" data-k="in" data-i="${i}" aria-label="Remove line ${i+1}">×</button></td>` : ""}</tr>`;
   const ico = { bad:"var(--bad)", warn:"var(--warn)", info:"var(--muted)" };
   let mi = 0;
@@ -2440,8 +2452,9 @@ function viewVat(){
     </div>
     <div class="stmt one" style="font-size:13px">
       <div class="ind"><span>Cash received from customers</span><span>${fm2(t.gross)}</span></div>
-      <div class="ind"><span>Less land value excluded</span><span>(${fm2(t.land)})</span></div>
-      <div class="ind"><span>Less SSCL and VAT included</span><span>(${fm2(r2(t.gross - t.land - t.value))})</span></div>
+      <div class="ind"><span>Less land value excluded</span><span>(${fm2(t.land)})</span></div>${t.credit ? `
+      <div class="ind"><span>Less receipts covered by VAT credit (over-declared earlier)</span><span>(${fm2(t.credit)})</span></div>` : ""}
+      <div class="ind"><span>Less SSCL and VAT included</span><span>(${fm2(r2(t.gross - t.land - t.credit - t.value))})</span></div>
       <div class="ind"><span>Value of supply (return box A)</span><span>${fm2(t.value)}</span></div>
       <div class="ind"><span>Local purchases, net of VAT (box I)</span><span>${fm2(r2(t.iv - t.hv))}</span></div>
       ${t.hv ? `<div class="ind"><span>Imports, net of VAT (box H)</span><span>${fm2(t.hv)}</span></div>` : ""}
@@ -2521,7 +2534,8 @@ function viewSscl(){
     <div class="stmt one">
       <div class="hd"><span>SSCL calculation</span><span>LKR</span></div>
       <div><span>Cash received from customers</span><span>${fm2(t.gross)}</span></div>
-      <div class="ind"><span>Less land value excluded</span><span>(${fm2(t.land)})</span></div>
+      <div class="ind"><span>Less land value excluded</span><span>(${fm2(t.land)})</span></div>${t.credit ? `
+      <div class="ind"><span>Less receipts covered by VAT credit (over-declared earlier)</span><span>(${fm2(t.credit)})</span></div>` : ""}
       <div class="ind"><span>Less VAT 18% included</span><span>(${fm2(t.vat)})</span></div>
       <div class="ind"><span>Less SSCL 2.5% included</span><span>(${fm2(t.sscl)})</span></div>
       <div class="sum"><span>Value of supply (liable turnover)</span><span>${fm2(t.value)}</span></div>
