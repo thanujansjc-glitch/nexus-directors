@@ -1134,6 +1134,7 @@ function viewHome(){
   ${exampleBanner()}
   ${todayHead()}
   ${dashTiles()}
+  ${custOutHome()}
   <div class="hgrid">
     <div class="hcol">${homeAlerts()}${scanCard()}</div>
     <div class="hcol">
@@ -2676,6 +2677,16 @@ function recvHistory(ms){
       if(r.dueDate && r.dueDate < end) od += Math.max(0, N(r.amount) - paid);
       col += sum(rc.filter(x => String(x.date||"").slice(0,7) === m), x => N(x.amount)); });
     return { m, od, col }; });
+}
+/* home: outstanding by customer, one tap tile per project */
+function custOutHome(){
+  const P = {};
+  D.recv.forEach(r => { if(!r.project) return; const o = outR(r); if(o <= 0.5) return;
+    const p = P[r.project] = P[r.project] || { out: 0, od: 0, c: {} }, k = (r.unit || "") + " · " + (r.customer || "—");
+    p.out += o; if(r.dueDate && r.dueDate < T) p.od += o; p.c[k] = (p.c[k] || 0) + o; });
+  const ps = Object.keys(P).sort(); if(!ps.length) return "";
+  return `<section class="stack"><div class="spread"><h3>Outstanding by customer</h3><button class="btn small" data-go="recv" data-f="open" data-rp2="all">All customers</button></div><div class="kstrip" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))">${ps.map(p => { const x = P[p], cs = Object.entries(x.c).sort((a,b) => b[1] - a[1]), top = cs.slice(0, 3);
+    return `<button class="kt${x.od > 0.5 ? " bad" : ""}" data-go="recv" data-f="open" data-rp2="${esc(p)}"><div class="kl">${esc(p)}</div><div class="kv2">${fmM(x.out)}</div><div class="ks">${cs.length} customer${cs.length !== 1 ? "s" : ""} owing${x.od > 0.5 ? ` · <span class="neg">${fmM(x.od)} overdue</span>` : ""}</div><div class="kx" style="text-align:left;line-height:1.6;margin-top:6px">${top.map(([k,v]) => `<div style="display:flex;gap:8px;justify-content:space-between"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0">${esc(k)}</span><b style="white-space:nowrap">${fmM(v)}</b></div>`).join("")}${cs.length > 3 ? `<div>+ ${cs.length - 3} more · tap to see all</div>` : ""}</div></button>`; }).join("")}</div></section>`;
 }
 function dashTiles(){
   const cab = cashAtBank(), ro = recvOpen(), po = payOpen(), rTot = sum(ro,outR), pTot = sum(po,outP);
@@ -4289,7 +4300,7 @@ document.addEventListener("click", e => {
   const d = t.dataset;
   if(d.d3){ d3Act(d.d3, d.v); return; }
   if(d.tab){ if(d.tab === "reports" && ui.view === "reports"){ ui.proj = null; } go(d.tab); return; }
-  if(d.go){ if(sheet && (sheet.col === "_search" || sheet.col === "_rem")) closeSheetSilently(); if(d.csub2){ ui.cSub = d.csub2; } go(d.go, d.f); return; }
+  if(d.go){ if(sheet && (sheet.col === "_search" || sheet.col === "_rem")) closeSheetSilently(); if(d.csub2){ ui.cSub = d.csub2; } if(d.rp2){ ui.recvP = d.rp2; } go(d.go, d.f); return; }
   if(d.p65s){ ui.p65 = d.p65s; render(); window.scrollTo(0,0); return; }
   if(d.ffs){ ui.ffs = d.ffs; render(); window.scrollTo(0,0); return; }
   if(d.fsec){ ui.fsec = d.fsec; render(); window.scrollTo(0,0); return; }
