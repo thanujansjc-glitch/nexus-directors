@@ -1280,6 +1280,28 @@ function agingCard(rows, outFn, title){
     <div class="legend">${b.map((v,i)=>`<div><i style="background:${col[i]}"></i><span>${lab[i]}</span><b>${fmM(v)}</b></div>`).join("")}</div></section>`;
 }
 
+/* ---------- outstanding by customer, one table per project ---------- */
+function custOutTables(projF){
+  const P = {};
+  D.recv.forEach(r => { if(!r.project) return;
+    const p = P[r.project] = P[r.project] || {}, k = (r.unit || "") + "|" + (r.customer || "");
+    const g = p[k] = p[k] || { unit: r.unit || "", customer: r.customer || "", amt: 0, rec: 0, out: 0, od: 0, next: "" };
+    g.amt += N(r.amount); g.rec += N(r.received);
+    const o = outR(r); if(o > 0.5){ g.out += o; if(r.dueDate && r.dueDate < T) g.od += o; else if(r.dueDate && (!g.next || r.dueDate < g.next)) g.next = r.dueDate; } });
+  const ps = Object.keys(P).sort().filter(p => !projF || p === projF); if(!ps.length) return "";
+  return ps.map(p => {
+    const all = Object.values(P[p]).sort((a,b) => String(a.unit).localeCompare(String(b.unit), undefined, { numeric:true }));
+    const gs = all.filter(g => g.out > 0.5), paid = all.length - gs.length;
+    const S = k => gs.reduce((a,g) => a + g[k], 0);
+    return `<section class="stack"><h3>Outstanding by customer · ${esc(p)}</h3>
+    ${gs.length ? `<div class="card" style="padding:0"><div class="scroll"><table class="qt"><thead><tr><th>Unit · customer</th><th>Instalments</th><th>Received</th><th>Outstanding</th><th>Overdue</th><th>Next due</th></tr></thead><tbody>
+      ${gs.map(g => `<tr><td>${esc(g.unit)} · ${esc(g.customer || "—")}</td><td>${fm(g.amt)}</td><td>${fm(g.rec)}</td><td><b>${fm(g.out)}</b></td><td${g.od > 0.5 ? ` style="color:var(--bad)"` : ""}>${g.od > 0.5 ? fm(g.od) : "–"}</td><td>${g.next ? fdate(g.next) : g.od > 0.5 ? "overdue" : "date TBC"}</td></tr>`).join("")}
+      <tr class="tot"><td>Total · ${gs.length} customer${gs.length !== 1 ? "s" : ""}</td><td>${fm(S("amt"))}</td><td>${fm(S("rec"))}</td><td>${fm(S("out"))}</td><td>${fm(S("od"))}</td><td></td></tr>
+    </tbody></table></div></div>` : `<p class="note" style="margin:0">Nothing outstanding.</p>`}
+    ${paid ? `<p class="note" style="margin:0">${paid} customer${paid !== 1 ? "s" : ""} fully paid, not listed.</p>` : ""}</section>`;
+  }).join("");
+}
+
 function viewRecv(){
   const f = ui.recvF, open = recvOpen();
   let rows = f === "open" ? open : f === "overdue" ? open.filter(r => r.dueDate && r.dueDate < T) : f === "soon" ? open.filter(r => r.dueDate && r.dueDate >= T && days(T,r.dueDate) <= 30) : f === "tbc" ? open.filter(r => !r.dueDate) : f === "paid" ? D.recv.filter(r => outR(r) <= 0.5) : D.recv;
@@ -1293,6 +1315,7 @@ function viewRecv(){
   <h2>Customer receivables</h2>
   ${agingCard(D.recv, outR, "Outstanding from buyers")}
   ${projs.length > 1 ? `<section class="card"><h3>By project</h3><div class="stmt one" style="margin-top:6px">${projs.map(p=>`<div><span>${esc(p)}</span><b>${fm(sum(open.filter(r=>r.project===p),outR))}</b></div>`).join("")}</div></section>` : ""}
+  ${custOutTables(projF)}
   ${stmtCard()}
   <p class="note" style="margin:0">Booking a unit under Sales → Units creates its instalments here automatically.</p>
   ${allProjs.length > 1 ? `<div class="seg" role="group" aria-label="Project">${[["all","All projects"]].concat(allProjs.map(p=>[p,p])).map(([k,l])=>`<button data-rp="${esc(k)}" aria-pressed="${(ui.recvP||"all")===k}">${esc(l)}</button>`).join("")}</div>` : ""}
