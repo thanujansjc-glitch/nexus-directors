@@ -828,7 +828,7 @@ const LABEL = {
 const D = {}; const loaded = {}; COLS.forEach(c => { D[c] = []; loaded[c] = false; });
 let db = null, userNS = null, uid = null, dl = null, canWrite = true, connState = "connecting";
 const ui = { view:"home", recvF:"open", payF:"open", taxF:"upcoming", rep:"pl", fy:null, proj:null, uProj:null, uF:"all" };
-try { const h = (location.hash||"").slice(1); if(["home","cash","recv","pay","tax","reports","p65"].includes(h)) ui.view = h; else { const v = ls.get("nx-view"); if(v) ui.view = v; } } catch(e){}
+try { const h = (location.hash||"").slice(1); if(["home","proj","cash","recv","pay","tax","reports","p65"].includes(h)) ui.view = h; else { const v = ls.get("nx-view"); if(v) ui.view = v; } ui.prj = ls.get("nx-prj") || ui.prj; } catch(e){}
 
 /* ---------- derived ---------- */
 const outR = r => Math.max(0, N(r.amount) - N(r.received));
@@ -1074,6 +1074,7 @@ async function resolveNames(){
 /* ---------- views ---------- */
 const TABS = [
   {id:"home",l:"Today",i:'<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>'},
+  {id:"proj",l:"Projects",i:'<path d="M4 21V8l8-5 8 5v13"/><path d="M9 21v-6h6v6"/><path d="M8 11h2M14 11h2"/>'},
   {id:"cash",l:"Cash & banks",i:'<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/><path d="M16 15h2"/>'},
   {id:"recv",l:"Sales",i:'<path d="M12 19V5"/><path d="M6 11l6-6 6 6"/>'},
   {id:"pay",l:"Costs",i:'<path d="M12 5v14"/><path d="M18 13l-6 6-6-6"/>'},
@@ -1092,6 +1093,7 @@ function fabFor(){
   return null;
 }
 function renderTabs(){
+  $("#tabs").style.gridTemplateColumns = `repeat(${TABS.length},minmax(0,1fr))`;
   $("#tabs").innerHTML = TABS.map(t => `<button type="button" data-tab="${t.id}" ${ui.view===t.id?'aria-current="page"':""}><svg viewBox="0 0 24 24">${t.i}</svg>${t.l}</button>`).join("");
 }
 function exampleBanner(){
@@ -2670,6 +2672,64 @@ function viewCust(){
   </section>`;
 }
 
+/* ================= Projects: one page per project (customers, VAT, costs together) ================= */
+function viewProjects(){
+  const names = (D.projects || []).filter(p => !p.example).map(p => p.name).filter(Boolean);
+  if(!names.length) return `<h2>Projects</h2>${emptyState("No projects yet.")}`;
+  const pn = names.includes(ui.prj) ? ui.prj : (names.includes("26B Nelson") ? "26B Nelson" : names[0]);
+  const p = D.projects.find(x => x.name === pn), f = budgetFigures(p), s = f.s;
+  const seg = subSeg("prjsel", pn, names.map(n => [n, n]));
+  const us = D.units.filter(u => u.project === pn && !u.example);
+  if(!us.length){
+    const extra = pn === "65 St Lawrence" ? [p65Card(), ffsCard()].filter(Boolean).join("") : "";
+    return `${exampleBanner()}<h2>Projects</h2>${seg}
+    <section class="hero"><div class="eyebrow">Project</div><div class="big">${esc(pn)}</div><div class="meta">No units registered yet.</div></section>
+    ${pn === "65 St Lawrence" ? `<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn small" data-go="recv" data-f="b65">Bookings</button><button class="btn small" data-go="p65">Feasibility and cash flow</button></div>` : ""}${extra}`;
+  }
+  /* customers: one row per sold or booked unit */
+  const rv = D.recv.filter(r => r.project === pn), byU = {};
+  rv.forEach(r => { const k = String(r.unit || ""), g = byU[k] = byU[k] || { amt: 0, rec: 0, out: 0, od: 0, next: "" };
+    g.amt += N(r.amount); g.rec += N(r.received); const o = outR(r);
+    if(o > 0.5){ g.out += o; if(r.dueDate && r.dueDate < T) g.od += o; else if(r.dueDate && (!g.next || r.dueDate < g.next)) g.next = r.dueDate; } });
+  const vatOn = CUST_PROJ.includes(pn), vr = {}; if(vatOn) custRows(pn).forEach(x => { vr[String(x.u.unit)] = x; });
+  const rows = us.filter(u => isSold(u) || byU[String(u.unit)]).sort((a,b) => String(a.unit).localeCompare(String(b.unit), undefined, { numeric:true })).map(u => {
+    const k = String(u.unit), g = byU[k] || { amt: 0, rec: 0, out: 0, od: 0, next: "" }, v = vr[k];
+    return { u, price: unitPrice(u), g, v, issues: v ? v.issues : [], info: v ? v.info : [] };
+  });
+  const avail = us.length - rows.length, S = fn => rows.reduce((a,x) => a + fn(x), 0);
+  const out = S(x => x.g.out), od = S(x => x.g.od), price = S(x => x.price), rec = S(x => x.g.rec);
+  const vLeft = S(x => x.v ? x.v.leftV : 0), sLeft = S(x => x.v ? x.v.leftS : 0), chk = rows.filter(x => x.issues.length);
+  const tile = (attrs, label, val, sub, tone) => `<button class="kt${tone ? " " + tone : ""}" ${attrs}><div class="kl">${label}</div><div class="kv2">${val}</div><div class="ks">${sub}</div></button>`;
+  const red = t => `<span class="neg">${t}</span>`;
+  const sold = us.filter(isSold).length;
+  /* costs by head */
+  const cl = f.lines.slice().sort((a,b) => N(b.budget) - N(a.budget));
+  return `${exampleBanner()}
+  <h2>Projects</h2>${seg}
+  <section class="hero" style="border-left-color:${od > 0.5 || chk.length ? "var(--warn)" : "var(--good)"}">
+    <div class="eyebrow">Project</div><div class="big">${esc(pn)}</div>
+    <div class="meta">${sold} of ${us.length} units sold or booked${avail ? ` · ${avail} available` : ""} · sales value LKR ${fmM(f.sales)}${f.budget ? ` · forecast profit ${fmM(f.profit)} (${f.margin.toFixed(1)}%)` : ""}</div>
+  </section>
+  <section class="kstrip" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr))">
+    ${tile(`data-go="recv" data-f="all" data-rp2="${esc(pn)}"`, "Collected", fmM(rec), price ? `${(rec / price * 100).toFixed(1)}% of ${fmM(price)} sold` : "")}
+    ${tile(`data-go="recv" data-f="open" data-rp2="${esc(pn)}"`, "Outstanding", fmM(out), od > 0.5 ? red(fmM(od) + " overdue") : "nothing overdue", od > 0.5 ? "bad" : "")}
+    ${vatOn ? tile(`data-go="tax" data-tsub2="cust" data-custp2="${esc(pn)}"`, "VAT still to declare", fmM(vLeft), `SSCL ${fmM(sLeft)}${chk.length ? " · " + red(chk.length + " to check") : ""}`, chk.length ? "bad" : "") : ""}
+    ${f.budget ? tile('data-go="pay" data-csub2="analysis"', "Budget spent", f.used.toFixed(0) + "%", `${fmM(f.spent)} of ${fmM(f.budget)}${f.committed ? " · " + fmM(f.committed) + " committed" : ""}`, f.var < -1 ? "bad" : "") : ""}
+    ${f.budget ? tile('data-go="pay" data-csub2="analysis"', "Forecast profit", fmM(f.profit), f.var < -1 ? red("over budget " + fmM(-f.var)) : `${f.margin.toFixed(1)}% margin`) : ""}
+  </section>
+  ${chk.length ? `<section class="stack"><h3>To check</h3><div class="list">${chk.map(x => `<div class="item" style="cursor:default;border-left:3px solid ${x.issues.some(i => i[0] === "bad") ? "var(--bad)" : "var(--warn)"}"><div><div class="t">${esc(x.u.unit)} · ${esc(x.u.customer || "")}</div><div class="d">${x.issues.map(i => esc(i[1])).join(" · ")}</div></div></div>`).join("")}</div></section>` : ""}
+  <section class="stack"><h3>Customers · ${esc(pn)}</h3><div class="card" style="padding:0"><div class="scroll"><table class="qt"><thead><tr><th>Unit · customer</th><th>Price</th><th>Received</th><th>Outstanding</th><th>Overdue</th><th>Next due</th>${vatOn ? "<th>VAT declared</th><th>VAT to declare</th><th>SSCL declared</th>" : ""}</tr></thead><tbody>
+    ${rows.map(x => `<tr><td>${esc(x.u.unit)} · ${esc(x.u.customer || "—")}<div class="note">${esc(x.u.status || "")}${x.issues.length ? ` · <span class="neg">${x.issues.length} to check</span>` : x.v && x.v.dg ? " · VAT agrees" : ""}${x.info.length ? " · " + x.info.map(esc).join(" · ") : ""}</div></td><td>${fm(x.price)}</td><td>${fm(x.g.rec)}</td><td>${x.g.out > 0.5 ? `<b>${fm(x.g.out)}</b>` : "–"}</td><td${x.g.od > 0.5 ? ` style="color:var(--bad)"` : ""}>${x.g.od > 0.5 ? fm(x.g.od) : "–"}</td><td>${x.g.next ? fdate(x.g.next) : x.g.out > 0.5 ? (x.g.od > 0.5 ? "overdue" : "date TBC") : "paid"}</td>${vatOn ? `<td>${x.v ? fm(x.v.dv) : "–"}</td><td>${x.v ? fm(x.v.leftV) : "–"}</td><td>${x.v ? fm(x.v.ds) : "–"}</td>` : ""}</tr>`).join("")}
+    <tr class="tot"><td>Total · ${rows.length} unit${rows.length !== 1 ? "s" : ""}</td><td>${fm(price)}</td><td>${fm(rec)}</td><td>${fm(out)}</td><td>${fm(od)}</td><td></td>${vatOn ? `<td>${fm(S(x => x.v ? x.v.dv : 0))}</td><td>${fm(vLeft)}</td><td>${fm(S(x => x.v ? x.v.ds : 0))}</td>` : ""}</tr>
+  </tbody></table></div></div>
+  <p class="note" style="margin:0">Received and outstanding come from the customer schedules; VAT and SSCL declared from the reconciliation to 31 Mar 2026, the Apr–Sep workings and the app's VAT workings since October.</p></section>
+  ${cl.length ? `<section class="stack"><h3>Costs against budget · ${esc(pn)}</h3><div class="card" style="padding:0"><div class="scroll"><table class="qt"><thead><tr><th>Cost head</th><th>Budget</th><th>Actual</th><th>Committed</th><th>Forecast</th><th>Variance</th><th>Spent</th></tr></thead><tbody>
+    ${cl.map(c => { const b = N(c.budget), a = N(c.actual), cm = N(c.committed), e = eac(c), v = b - e; return `<tr><td>${esc(c.head || c.name || "")}</td><td>${fm(b)}</td><td>${fm(a)}</td><td>${cm ? fm(cm) : "–"}</td><td>${fm(e)}</td><td${v < -1 ? ` style="color:var(--bad)"` : ""}>${fm(v)}</td><td>${b ? ((a + cm) / b * 100).toFixed(0) + "%" : "–"}</td></tr>`; }).join("")}
+    <tr class="tot"><td>Total</td><td>${fm(f.budget)}</td><td>${fm(f.spent)}</td><td>${fm(f.committed)}</td><td>${fm(f.eac)}</td><td>${fm(f.var)}</td><td>${f.used.toFixed(0)}%</td></tr>
+  </tbody></table></div></div></section>` : ""}
+  <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn small" data-go="recv" data-f="open" data-rp2="${esc(pn)}">Customer instalments</button>${vatOn ? `<button class="btn small" data-go="tax" data-tsub2="cust" data-custp2="${esc(pn)}">VAT customer summary</button>` : ""}<button class="btn small" data-go="pay" data-csub2="analysis">Cost analysis</button></div>`;
+}
+
 /* ================= dashboard, search, alerts, budget charts, monthly pack ================= */
 const monthsBack = n => { const out = []; let m = T.slice(0,7); for(let i = 0; i < n; i++){ out.unshift(m); m = mPrev(m); } return out; };
 const monLbl = m => MON[+m.slice(5)-1];
@@ -4030,7 +4090,7 @@ function render(){
   renderTabs();
   if(ui.view === "p65"){ ui.view = "reports"; ui.rep = "fc"; }
   if(ui.view === "reports" && ui.rep === "units"){ ui.view = "recv"; ui.sSub = "units"; ui.rep = "pl"; }
-  const V = {home:viewHome, cash:viewCash, recv:viewSales, pay:viewCosts, tax:viewTax, reports:viewReports, d3:view3D}[ui.view] || viewHome;
+  const V = {home:viewHome, proj:viewProjects, cash:viewCash, recv:viewSales, pay:viewCosts, tax:viewTax, reports:viewReports, d3:view3D}[ui.view] || viewHome;
   $("#view").innerHTML = V();
   if(ui.view !== "d3") try{ addDownloadButtons(); }catch(e){}
   if(ui.view === "d3") try{ d3Mount(); }catch(e){ console.error(e); }
@@ -4408,7 +4468,7 @@ document.addEventListener("click", e => {
   if(d.hq !== undefined){ ui.hQ = d.hq; if(d.hq === "custom" && !ui.hFrom){ ui.hFrom = T.slice(0,7) + "-01"; ui.hTo = T; } render(); return; }
   if(d.d3){ d3Act(d.d3, d.v); return; }
   if(d.tab){ if(d.tab === "reports" && ui.view === "reports"){ ui.proj = null; } go(d.tab); return; }
-  if(d.go){ if(sheet && (sheet.col === "_search" || sheet.col === "_rem")) closeSheetSilently(); if(d.csub2){ ui.cSub = d.csub2; } if(d.rp2){ ui.recvP = d.rp2; } go(d.go, d.f); return; }
+  if(d.go){ if(sheet && (sheet.col === "_search" || sheet.col === "_rem")) closeSheetSilently(); if(d.csub2){ ui.cSub = d.csub2; } if(d.rp2){ ui.recvP = d.rp2; } if(d.tsub2){ ui.tSub = d.tsub2; } if(d.custp2){ ui.custP = d.custp2; } go(d.go, d.f); return; }
   if(d.p65s){ ui.p65 = d.p65s; render(); window.scrollTo(0,0); return; }
   if(d.ffs){ ui.ffs = d.ffs; render(); window.scrollTo(0,0); return; }
   if(d.fsec){ ui.fsec = d.fsec; render(); window.scrollTo(0,0); return; }
@@ -4418,6 +4478,7 @@ document.addEventListener("click", e => {
   if(d.tf){ ui.taxF = d.tf; render(); return; }
   if(d.tsub){ ui.tSub = d.tsub; render(); window.scrollTo(0,0); return; }
   if(d.custp){ ui.custP = d.custp; render(); return; }
+  if(d.prjsel){ ui.prj = d.prjsel; ls.set("nx-prj", d.prjsel); render(); return; }
   if(d.vpk){ ui.vatPaste.kind = d.vpk; ui.vatPaste.msg = ""; render(); return; }
   if(d.rep){ if(sheet) closeSheet(); if(d.rep === "units"){ ui.view = "recv"; ui.sSub = "units"; ui.proj = null; render(); window.scrollTo(0,0); return; } ui.rep = d.rep; ui.proj = null; ui.view = "reports"; render(); window.scrollTo(0,0); return; }
   if(d.fy){ ui.fy = d.fy; render(); return; }
