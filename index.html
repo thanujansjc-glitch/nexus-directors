@@ -290,6 +290,7 @@ button.kpi{display:block;width:100%}
 .pm .l{color:var(--muted)} .pm .n{font-weight:600}
 .auto{font-size:10px;color:var(--accent);font-weight:700;letter-spacing:.04em;text-transform:uppercase;margin-left:4px}
 [hidden]{display:none!important}
+.hflt .fld{display:flex;flex-direction:column;gap:4px}.hflt label{font-size:12px;color:var(--muted);font-weight:600}.hflt select,.hflt input{width:100%;box-sizing:border-box;border:1px solid var(--line);background:var(--surface-2);border-radius:10px;padding:9px 11px;font-size:15px;min-width:0}.hdates{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .scroll{overflow-x:auto}
 .linkbtn{all:unset;cursor:pointer;color:inherit}.linkbtn:hover b,.linkbtn:hover{text-decoration:underline}
 .bbar{position:relative;display:flex;height:14px;border-radius:7px;background:var(--surface-2);overflow:visible}
@@ -1081,7 +1082,7 @@ const TABS = [
 ];
 function fabFor(){
   if(ui.view === "cash") return ["banks","Bank balance"];
-  if(ui.view === "recv") return ui.sSub === "units" ? ["units","Unit"] : ui.sSub === "b65" ? ["book65","Booking"] : ["recv","Instalment"];
+  if(ui.view === "recv") return ui.sSub === "hist" ? null : ui.sSub === "units" ? ["units","Unit"] : ui.sSub === "b65" ? ["book65","Booking"] : ["recv","Instalment"];
   if(ui.view === "pay") return ui.cSub === "analysis" ? null : (ui.proj ? ["costs","Cost line"] : ["projects","Project"]);
   if(ui.view === "tax") return ui.tSub === "vat" ? null : ["tax","Deadline"];
   if(ui.view === "reports"){
@@ -1098,6 +1099,20 @@ function exampleBanner(){
   return `<div class="banner" id="exbanner"><div><b>${n} example rows</b> are showing so you can see how it works. Replace them with Nexus's real figures.</div>${canWrite ? `<button class="btn small" data-act="exclear">Remove examples</button>` : ""}</div>`;
 }
 
+/* home: shortcut to the payment history */
+function histHomeCard(){
+  const all = histAll().filter(x => x.date); if(!all.length) return "";
+  const m0 = T.slice(0,7), f3 = addMonths(m0 + "-01", -2);
+  const tm = all.filter(x => x.date.slice(0,7) === m0), l3 = all.filter(x => x.date >= f3 && x.date <= T);
+  const tl = l3.filter(x => x.late != null), ot = tl.length ? Math.round(tl.filter(x => x.late <= 0).length / tl.length * 100) : null;
+  const projs = [...new Set(l3.map(x => x.project))].sort();
+  const last = all.slice().sort((a,b) => b.date.localeCompare(a.date))[0];
+  return `<section class="card"><div class="hd"><div><h3>Payment history</h3><div class="note">Customer payments by date</div></div><button class="btn small" data-hist="all">Open</button></div>
+    <div class="kv"><span>Received in ${esc(fmonth(m0))}</span><b>LKR ${fmM(sum(tm, x => x.amount))} · ${tm.length} payment${tm.length !== 1 ? "s" : ""}</b></div>
+    ${projs.map(p => `<button class="linkbtn kv" style="display:flex;width:100%" data-hist="${esc(p)}"><span>${esc(p)} · last 3 months</span><b>LKR ${fmM(sum(l3.filter(x => x.project === p), x => x.amount))}</b></button>`).join("")}
+    ${ot != null ? `<div class="kv"><span>Paid on time · last 3 months</span><b class="${ot < 50 ? "neg" : ""}">${ot}%</b></div>` : ""}
+    <div class="kv"><span>Latest payment</span><b>${fdate(last.date)} · ${esc(last.unit)} ${esc(last.customer)}</b></div></section>`;
+}
 function viewHome(){
   const cab = cashAtBank(), ro = recvOpen(), po = payOpen();
   const rTot = sum(ro,outR), pTot = sum(po,outP);
@@ -1138,6 +1153,7 @@ function viewHome(){
   <div class="hgrid">
     <div class="hcol">${homeAlerts()}${scanCard()}</div>
     <div class="hcol">
+      ${histHomeCard()}
       ${spark ? `<section class="card chart"><div class="hd"><div><h3>Cash outlook</h3><div class="note">Projected month-end bank balance, next 12 months</div></div><button class="btn small" data-go="reports" data-f="plan">What if?</button></div>${spark}<div class="kv"><span>Lowest point</span><b class="${low.close < 0 ? "neg" : ""}">${esc(low.label)} · LKR ${fmM(low.close)}</b></div></section>` : ""}
       ${F.length ? `<section class="card"><div class="hd"><div><h3>Projects</h3><div class="note">Budget spent and forecast profit</div></div><button class="btn small" data-go="pay" data-csub2="analysis">Analysis</button></div>
         <div class="prj">${F.map(f => `<button class="linkbtn prow" data-go="pay" data-csub2="analysis"><div class="spread"><b>${esc(f.name)}</b><span class="${f.var < -1 ? "neg" : ""}">${f.var < -1 ? "Over budget " + fmM(-f.var) : "Profit " + fmM(f.profit)}</span></div>
@@ -3475,9 +3491,97 @@ function viewForecasts(){
 
 /* ---------- Sales and Costs (grouped tabs) ---------- */
 function subSeg(attr, cur, opts){ return `<div class="seg" role="group" aria-label="Section">${opts.map(([k,l])=>`<button data-${attr}="${k}" aria-pressed="${k===cur}">${l}</button>`).join("")}</div>`; }
+/* ---------- customer payment history: every dated receipt, by project, customer and date ---------- */
+function histAll(){
+  const out = [];
+  D.recv.filter(r => !r.example).forEach(r => (Array.isArray(r.receipts) ? r.receipts : []).forEach(x => {
+    if(!x || !N(x.amount)) return;
+    const d = String(x.date || "");
+    out.push({ date: d, no: x.no == null ? "" : String(x.no), amount: N(x.amount), project: r.project || "", unit: r.unit == null ? "" : String(r.unit), customer: r.customer || "", ref: r.ref || "", due: r.dueDate || "", late: d && r.dueDate ? days(r.dueDate, d) : null, key: (r.project || "") + "|" + (r.unit == null ? "" : r.unit) });
+  }));
+  return out;
+}
+function histRange(){
+  const q = ui.hQ || "all", y = +T.slice(0,4), mo = +T.slice(5,7);
+  const fyStart = mo >= 4 ? y : y - 1;
+  if(q === "month") return [T.slice(0,7) + "-01", T];
+  if(q === "3m") return [addMonths(T.slice(0,7) + "-01", -2), T];
+  if(q === "fy") return [fyStart + "-04-01", (fyStart + 1) + "-03-31"];
+  if(q === "lfy") return [(fyStart - 1) + "-04-01", fyStart + "-03-31"];
+  if(q === "custom") return [ui.hFrom || "", ui.hTo || ""];
+  return ["", ""];
+}
+function viewHist(){
+  const all = histAll(), projs = [...new Set(D.recv.filter(r => !r.example).map(r => r.project).filter(Boolean))].sort();
+  const P = ui.hP && ui.hP !== "all" && projs.includes(ui.hP) ? ui.hP : null;
+  const accts = {}; D.recv.filter(r => !r.example && (!P || r.project === P)).forEach(r => { const k = (r.project || "") + "|" + (r.unit == null ? "" : r.unit);
+    const a = accts[k] = accts[k] || { key:k, project:r.project || "", unit:r.unit == null ? "" : String(r.unit), customer:r.customer || "", amt:0, rec:0, dated:0, od:0 };
+    a.amt += N(r.amount); a.rec += N(r.received); a.dated += sum(Array.isArray(r.receipts) ? r.receipts : [], x => x && x.date ? N(x.amount) : 0);
+    if(r.dueDate && r.dueDate < T) a.od += outR(r); });
+  const AL = Object.values(accts).sort((a,b) => a.project.localeCompare(b.project) || a.unit.localeCompare(b.unit, undefined, { numeric:true }));
+  const C = ui.hC && accts[ui.hC] ? ui.hC : null;
+  const [from, to] = histRange();
+  const inR = x => x.date && (!from || x.date >= from) && (!to || x.date <= to);
+  const base = all.filter(x => (!P || x.project === P) && (!C || x.key === C));
+  const rows = base.filter(inR).sort((a,b) => a.date.localeCompare(b.date) || a.project.localeCompare(b.project) || a.unit.localeCompare(b.unit, undefined, { numeric:true }));
+  const tot = sum(rows, x => x.amount), timed = rows.filter(x => x.late != null), onTime = timed.filter(x => x.late <= 0);
+  const lateW = timed.length ? sum(timed, x => Math.max(0, x.late) * x.amount) / sum(timed, x => x.amount) : 0;
+  const custN = new Set(rows.map(x => x.key)).size;
+  const undated = AL.filter(a => !C || a.key === C).reduce((t, a) => t + Math.max(0, a.rec - a.dated), 0);
+  const lateTxt = n => n == null ? "–" : n <= 0 ? "on time" : n + " d late";
+  const rng = from || to ? `${from ? fdate(from) : "start"} to ${to ? fdate(to) : "today"}` : "all dates";
+  const q = ui.hQ || "all";
+  const qBtns = [["all","All dates"],["month","This month"],["3m","Last 3 months"],["fy","This financial year"],["lfy","Last financial year"],["custom","Choose dates"]];
+  /* collections by month, one column per project */
+  const showP = P ? [P] : projs, byM = {};
+  rows.forEach(x => { const m = x.date.slice(0,7); const o = byM[m] = byM[m] || {}; o[x.project] = (o[x.project] || 0) + x.amount; });
+  const months = Object.keys(byM).sort();
+  /* project performance (whole life of each project, plus this period) */
+  const perf = showP.map(p => { const rs = D.recv.filter(r => !r.example && r.project === p && (!C || ((r.project||"") + "|" + (r.unit==null?"":r.unit)) === C));
+    const amt = sum(rs, r => N(r.amount)), rec = sum(rs, r => N(r.received)), od = sum(rs.filter(r => r.dueDate && r.dueDate < T), outR);
+    const pr = rows.filter(x => x.project === p), pt = pr.filter(x => x.late != null), po = pt.filter(x => x.late <= 0);
+    const pl = pt.length ? Math.round(sum(pt, x => Math.max(0, x.late) * x.amount) / sum(pt, x => x.amount)) : null;
+    return { p, amt, rec, od, inP: sum(pr, x => x.amount), n: pr.length, onT: pt.length ? Math.round(po.length / pt.length * 100) + "%" : "–", pl }; }).filter(x => x.amt > 0.5 || x.inP > 0.5);
+  /* customers */
+  const custs = AL.filter(a => !C || a.key === C).map(a => { const pr = rows.filter(x => x.key === a.key), pt = pr.filter(x => x.late != null);
+    const last = base.filter(x => x.date).map(x => x.key === a.key ? x.date : "").filter(Boolean).sort().pop() || "";
+    const avg = pt.length ? Math.round(sum(pt, x => Math.max(0, x.late) * x.amount) / sum(pt, x => x.amount)) : null;
+    return Object.assign({}, a, { inP: sum(pr, x => x.amount), n: pr.length, onT: pt.length ? Math.round(pt.filter(x => x.late <= 0).length / pt.length * 100) + "%" : "–", avg, last }); })
+    .filter(a => a.inP > 0.5 || !(from || to));
+  const th = cells => `<thead><tr>${cells.map(c => `<th>${c}</th>`).join("")}</tr></thead>`;
+  return `${exampleBanner()}<h2>Payment history</h2>
+  <p class="note" style="margin:0">Every customer payment with the date it was received, from the customer schedules imported from Drive. Filter by project, customer and dates, and use Download this page for Excel or PDF.</p>
+  ${projs.length > 1 ? `<div class="seg" role="group" aria-label="Project">${[["all","All projects"]].concat(projs.map(p => [p, p])).map(([k,l]) => `<button data-hp="${esc(k)}" aria-pressed="${(P || "all") === k}">${esc(l)}</button>`).join("")}</div>` : ""}
+  <section class="card stack hflt">
+    <div class="fld"><label for="histcust">Customer</label><select id="histcust"><option value="">All customers${P ? " · " + esc(P) : ""}</option>${AL.map(a => `<option value="${esc(a.key)}" ${a.key === C ? "selected" : ""}>${esc(a.project)} ${esc(a.unit)} · ${esc(a.customer)}</option>`).join("")}</select></div>
+    <div class="seg" role="group" aria-label="Dates">${qBtns.map(([k,l]) => `<button data-hq="${k}" aria-pressed="${q === k}">${l}</button>`).join("")}</div>
+    ${q === "custom" ? `<div class="hdates"><div class="fld"><label for="histfrom">From</label><input type="date" id="histfrom" value="${esc(ui.hFrom || "")}"></div><div class="fld"><label for="histto">To</label><input type="date" id="histto" value="${esc(ui.hTo || "")}"></div></div>` : ""}
+  </section>
+  <div class="kpis">
+    <div class="kpi"><div class="eyebrow">Received</div><div class="v">${fmM(tot)}</div><div class="s">${rng}</div></div>
+    <div class="kpi"><div class="eyebrow">Payments</div><div class="v">${rows.length}</div><div class="s">from ${custN} customer${custN !== 1 ? "s" : ""}</div></div>
+    <div class="kpi"><div class="eyebrow">Paid on time</div><div class="v">${timed.length ? Math.round(onTime.length / timed.length * 100) + "%" : "–"}</div><div class="s">by the instalment due date</div></div>
+    <div class="kpi"><div class="eyebrow">Average delay</div><div class="v">${timed.length ? Math.round(lateW) + " days" : "–"}</div><div class="s">weighted by amount</div></div>
+  </div>
+  ${perf.length ? `<section class="stack"><h3>Project collection performance</h3><div class="card" style="padding:0"><div class="scroll"><table class="qt">${th(["Project","Contract value","Collected to date","% collected","Overdue now",`Received · ${rng}`,"Payments","On time","Avg days late"])}<tbody>
+    ${perf.map(x => `<tr><td>${esc(x.p)}</td><td>${fm(x.amt)}</td><td>${fm(x.rec)}</td><td>${x.amt ? Math.round(x.rec / x.amt * 100) + "%" : "–"}</td><td${x.od > 0.5 ? ' class="neg"' : ""}>${x.od > 0.5 ? fm(x.od) : "–"}</td><td><b>${fm(x.inP)}</b></td><td>${x.n}</td><td>${x.onT}</td><td>${x.pl == null ? "–" : x.pl}</td></tr>`).join("")}</tbody>
+    ${perf.length > 1 ? `<tfoot><tr class="tot"><td>Total</td><td>${fm(sum(perf,x=>x.amt))}</td><td>${fm(sum(perf,x=>x.rec))}</td><td>${sum(perf,x=>x.amt) ? Math.round(sum(perf,x=>x.rec)/sum(perf,x=>x.amt)*100) + "%" : "–"}</td><td>${fm(sum(perf,x=>x.od))}</td><td>${fm(sum(perf,x=>x.inP))}</td><td>${sum(perf,x=>x.n)}</td><td></td><td></td></tr></tfoot>` : ""}</table></div></div></section>` : ""}
+  ${months.length ? `<section class="stack"><h3>Collections by month</h3><div class="card" style="padding:0"><div class="scroll"><table class="qt">${th(["Month"].concat(showP.length > 1 ? showP.concat(["Total"]) : ["Received"]))}<tbody>
+    ${months.map(m => `<tr><td>${fmonth(m)}</td>${showP.length > 1 ? showP.map(p => `<td>${byM[m][p] ? fm(byM[m][p]) : "–"}</td>`).join("") : ""}<td><b>${fm(sum(Object.values(byM[m]), v => v))}</b></td></tr>`).join("")}</tbody>
+    <tfoot><tr class="tot"><td>Total</td>${showP.length > 1 ? showP.map(p => `<td>${fm(sum(rows.filter(x => x.project === p), x => x.amount))}</td>`).join("") : ""}<td>${fm(tot)}</td></tr></tfoot></table></div></div></section>` : ""}
+  ${custs.length ? `<section class="stack"><h3>Payment history by customer</h3><div class="card" style="padding:0"><div class="scroll"><table class="qt">${th(["Unit · customer","Contract value","Received to date","Balance","Overdue now",`Received · ${rng}`,"Payments","On time","Avg days late","Last payment"])}<tbody>
+    ${custs.map(a => `<tr class="click" data-hc="${esc(a.key)}"><td>${esc(a.project)} ${esc(a.unit)} · ${esc(a.customer)}</td><td>${fm(a.amt)}</td><td>${fm(a.rec)}</td><td>${fm(Math.max(0, a.amt - a.rec))}</td><td${a.od > 0.5 ? ' class="neg"' : ""}>${a.od > 0.5 ? fm(a.od) : "–"}</td><td><b>${a.inP ? fm(a.inP) : "–"}</b></td><td>${a.n}</td><td>${a.onT}</td><td>${a.avg == null ? "–" : a.avg}</td><td>${a.last ? fdate(a.last) : "–"}</td></tr>`).join("")}</tbody></table></div></div>${!C ? `<p class="note" style="margin:0">Tap a customer to see only their payments.</p>` : ""}</section>` : ""}
+  <section class="stack"><h3>Payments date-wise · ${rng}</h3>
+  ${rows.length ? `<div class="card" style="padding:0"><div class="scroll"><table class="qt">${th(["Date","Receipt no.","Project","Unit · customer","Instalment","Due date","Timing","Amount"])}<tbody>
+    ${rows.map(x => `<tr><td>${fdate(x.date)}</td><td>${esc(x.no) || "–"}</td><td>${esc(x.project)}</td><td>${esc(x.unit)} · ${esc(x.customer)}</td><td>${esc(x.ref) || "–"}</td><td>${x.due ? fdate(x.due) : "–"}</td><td${x.late > 0 ? ' class="neg"' : ""}>${lateTxt(x.late)}</td><td>${fm(x.amount)}</td></tr>`).join("")}</tbody>
+    <tfoot><tr class="tot"><td>Total · ${rows.length} payment${rows.length !== 1 ? "s" : ""}</td><td></td><td></td><td></td><td></td><td></td><td></td><td>${fm(tot)}</td></tr></tfoot></table></div></div>` : `<div class="card empty">No payments in this selection.</div>`}</section>
+  ${undated > 0.5 ? `<p class="note" style="margin:0">LKR ${fm(undated)} shown as received on instalments has no payment date in the customer schedules, so it is in the totals to date but not in the date-wise list. Add the receipt dates to the customer schedule in Drive and run the Drive import to bring them in.</p>` : ""}`;
+}
+
 function viewSales(){
-  const sub = ["units","b65","cal"].includes(ui.sSub) ? ui.sSub : "recv";
-  const seg = subSeg("ssub", sub, [["recv","Customer instalments"],["cal","Collections calendar"],["units","Units"],["b65","65 St Lawrence bookings"]]);
+  const sub = ["units","b65","cal","hist"].includes(ui.sSub) ? ui.sSub : "recv";
+  const seg = subSeg("ssub", sub, [["recv","Customer instalments"],["hist","Payment history"],["cal","Collections calendar"],["units","Units"],["b65","65 St Lawrence bookings"]]);
+  if(sub === "hist") return seg + viewHist();
   if(sub === "cal") return seg + viewCal();
   if(sub === "b65") return seg + viewB65();
   return sub === "units" ? `${exampleBanner()}<h2>Units</h2>${seg}${repUnits()}` : seg + viewRecv();
@@ -4296,8 +4400,12 @@ async function doTemplate(){
 /* ---------- events ---------- */
 document.addEventListener("click", e => {
   if(e.target.id === "sheetbg"){ closeSheet(); return; }
+  { const hr = e.target.closest("tr[data-hc]"); if(hr){ ui.hC = hr.dataset.hc; render(); window.scrollTo(0,0); return; } }
   const t = e.target.closest("button, tr[data-edit]"); if(!t) return;
   const d = t.dataset;
+  if(d.hist !== undefined){ if(sheet) closeSheet(); ui.view = "recv"; ui.sSub = "hist"; ui.hP = d.hist; ui.hC = null; ui.hQ = d.hist === "all" ? (ui.hQ || "all") : "3m"; ls.set("nx-view","recv"); try{ history.replaceState(null, "", "#recv"); }catch(e){} render(); window.scrollTo(0,0); return; }
+  if(d.hp !== undefined){ ui.hP = d.hp; ui.hC = null; render(); return; }
+  if(d.hq !== undefined){ ui.hQ = d.hq; if(d.hq === "custom" && !ui.hFrom){ ui.hFrom = T.slice(0,7) + "-01"; ui.hTo = T; } render(); return; }
   if(d.d3){ d3Act(d.d3, d.v); return; }
   if(d.tab){ if(d.tab === "reports" && ui.view === "reports"){ ui.proj = null; } go(d.tab); return; }
   if(d.go){ if(sheet && (sheet.col === "_search" || sheet.col === "_rem")) closeSheetSilently(); if(d.csub2){ ui.cSub = d.csub2; } if(d.rp2){ ui.recvP = d.rp2; } go(d.go, d.f); return; }
@@ -4417,6 +4525,8 @@ document.addEventListener("click", e => {
 document.addEventListener("change", e => {
   if(e.target.id === "scan-cam" || e.target.id === "scan-pick"){ const fs = [...e.target.files]; e.target.value = ""; scanAdd(fs); return; }
   if(e.target.id === "stmtsel"){ ui.stmtKey = e.target.value; render(); return; }
+  if(e.target.id === "histcust"){ ui.hC = e.target.value || null; render(); return; }
+  if(e.target.id === "histfrom" || e.target.id === "histto"){ ui[e.target.id === "histfrom" ? "hFrom" : "hTo"] = e.target.value; render(); return; }
   if(e.target.id === "scankind"){ scanUI.kind = e.target.value; return; }
   if(e.target.dataset && e.target.dataset.act === "reca"){ ui.recA = e.target.value; render(); return; }
   if(e.target.id === "imp-file" && e.target.files[0]){ handleFile(e.target.files[0]); e.target.value = ""; }
