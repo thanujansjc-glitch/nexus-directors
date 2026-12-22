@@ -2234,6 +2234,7 @@ function packModel(pk){
     for(const n of el.children){
       if(n.matches(".dlt,.dlbar,.noprint,style,script")) continue;
       if(n.matches(".pk-cover")){ blocks.push({ k:"cover", org: cellTxt(n.querySelector(".pk-org") || n), title: cellTxt(n.querySelector("h1") || n), sub: cellTxt(n.querySelector(".pk-sub") || n) }); continue; }
+      if(n.matches(".pk-pic")){ blocks.push({ k:"h2", t: cellTxt(n.querySelector("h2") || n) }); blocks.push({ k:"kpis", items:[...n.querySelectorAll(".pp-box")].map(b => [cellTxt(b.querySelector(".pp-h") || b), cellTxt(b.querySelector(".pp-v") || b)]) }); continue; }
       if(n.matches(".pk-kpis")){ blocks.push({ k:"kpis", items:[...n.children].map(d => [cellTxt(d.querySelector("span") || d), cellTxt(d.querySelector("b") || d)]) }); continue; }
       if(/^H[1-4]$/.test(n.tagName)){ blocks.push({ k: n.tagName === "H2" || n.tagName === "H1" ? "h2" : "h3", t: cellTxt(n) }); continue; }
       if(n.tagName === "TABLE"){ const hr = n.tHead && n.tHead.rows[0];
@@ -3174,6 +3175,23 @@ function cfWithCosts(m, cf){
   const TO = r2(outs.reduce((t,x) => t + x.a, 0)), src = (per.projectCosts && per.projectCosts.source) || (ov && ov.source) || "monthly expenses file";
   return Object.assign({}, base, { outflows: outs, totalOut: TO, net: r2(N(base.totalIn) - TO), source: `cash received – bank statements; cash paid out – ${src.replace(/ \(ADMIN sheet\)/, "")} (projects and admin), tax paid per the tax register${tp ? ", finance, selling, other income and expenses and directors' drawings from the Tally reports" : ""}, and bank items not in the expenses file${skipped.length ? `. ${skipped.length} bank payment${skipped.length>1?"s":""} totalling ${fm(sum(skipped, v => v))} are awaiting explanation and are not included` : ""}` });
 }
+/* front page of the pack: one-glance cash picture (cash in -> cash out -> net) */
+function packPicture(m, cf){
+  if(!cf) return "";
+  const grp = g => /^work in progress/i.test(g) ? "Project spending" : /^tax/i.test(g) ? "Tax payments" : /transfer/i.test(g) ? "Transfers to Nexus's own accounts" : /director/i.test(g) ? "Directors" : /loan|lease|bank charge|financ/i.test(g) ? "Finance costs" : "Running costs";
+  const ins = (cf.inflows || []).filter(x => N(x.a) > 0).map(x => [String(x.g).replace(/^customer receipts\s*[–-]\s*/i, "Customers – "), N(x.a)]).sort((a,b) => b[1] - a[1]);
+  const G = {}; (cf.outflows || []).filter(x => N(x.a) > 0).forEach(x => { const k = grp(x.g); G[k] = (G[k] || 0) + N(x.a); });
+  const outs = Object.entries(G).sort((a,b) => b[1] - a[1]);
+  const lines = (arr, n) => { const top = arr.slice(0, n), rest = arr.slice(n).reduce((t,x) => t + x[1], 0);
+    return top.concat(rest ? [["Other", rest]] : []).map(([l,a]) => `<div class="pp-l"><span>${esc(l)}</span><b>${fmM(a)}</b></div>`).join(""); };
+  const TI = N(cf.totalIn), TO = N(cf.totalOut), net = N(cf.net), tr = G["Transfers to Nexus's own accounts"] || 0;
+  return `<div class="pk-pic"><h2>Cash picture · ${esc(cf.period || mName(m))}</h2>
+  <div class="pp-row">
+    <div class="pp-box pp-in"><span class="pp-h">Cash in</span><b class="pp-v">${fm(TI)}</b>${lines(ins, 4)}</div><div class="pp-ar" aria-hidden="true">→</div>
+    <div class="pp-box pp-out"><span class="pp-h">Cash out</span><b class="pp-v">${fm(TO)}</b>${lines(outs, 4)}</div><div class="pp-ar" aria-hidden="true">→</div>
+    <div class="pp-box pp-net${net < 0 ? " neg" : ""}"><span class="pp-h">Net cash flow</span><b class="pp-v">${fm(net)}</b><div class="pp-l"><span>${net >= 0 ? "More came in than went out" : "More went out than came in"}</span></div>${tr ? `<div class="pp-l"><span>Excluding moves to Nexus's own accounts</span><b>${fmM(net + tr)}</b></div>` : ""}</div>
+  </div></div>`;
+}
 function packHTML(m){
   const P = packData(m), t = P.vat ? vatTotals(P.vat) : null, cf = P.per.cashflow || cfWithReceipts(m, cfWithCosts(m, cfFromBank(m)));
   const tb = (head, rows, foot) => `<div class="pk-tw"><table class="pk"><thead><tr>${head.map((h,i) => `<th${i ? ' class="r"' : ""}>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c,i) => `<td${i ? ' class="r"' : ""}>${c}</td>`).join("")}</tr>`).join("")}</tbody>${foot ? `<tfoot><tr>${foot.map((c,i) => `<td${i ? ' class="r"' : ""}>${c}</td>`).join("")}</tr></tfoot>` : ""}</table></div>`;
@@ -3183,6 +3201,7 @@ function packHTML(m){
   return `<div class="pack">
   <div class="pk-cover"><div class="pk-mark">N</div><div><div class="pk-org">Nexus Property Developers (Pvt) Ltd</div><h1>Monthly management pack · ${mName(m)}</h1><div class="pk-sub">Prepared ${fdate(T)} from the Nexus Finance Desk · all amounts in LKR</div></div></div>
   <div class="pk-kpis"><div><span>Cash at bank</span><b>${fm(cashAtBank())}</b></div><div><span>Owed by customers</span><b>${fm(P.rTot)}</b></div><div><span>Of which overdue</span><b>${fm(P.rOverTot)}</b></div><div><span>Collected in ${MONL[+m.slice(5)-1]}</span><b>${fm(sum(Object.values(P.coll), v => v))}</b></div></div>
+  ${cf ? packPicture(m, cf) : ""}
   <h2>1. Cash at bank</h2>${tb(["Account","Balance","As at"], bk.map(b => [esc(b.name), fm(N(b.balance)), fdate(b.asOf)]), ["Total", fm(cashAtBank()), ""])}
   ${cf ? packCashFlow(m, cf, tb) : `<h2>2. Cash flow</h2><p class="pk-note">No cash flow summary loaded for ${mName(m)}.</p>`}
   <h2>3. Customer receivables</h2>
@@ -3211,7 +3230,9 @@ table.pk{width:100%;border-collapse:collapse;margin:6px 0}table.pk th{text-align
 table.pk th,table.pk td{white-space:normal;text-align:left;border-top:none}table.pk td{padding:5px 6px;border-bottom:1px solid #e6e9ec;vertical-align:top}table.pk .r{text-align:right;white-space:nowrap}
 table.pk .pk-led{display:block;font-size:11px;color:#59636e;margin-top:1px}table.pk tfoot td{font-weight:700;border-top:1.5px solid #1c2127;border-bottom:none}
 .pk-q{margin:6px 0 0 18px;padding:0}.pk-q li{margin-bottom:4px}
-@media (max-width:600px){.pack{padding:14px;font-size:12px}.pk-kpis{grid-template-columns:repeat(2,1fr)}table.pk th,table.pk td{padding:4px 4px;font-size:11.5px}table.pk th{letter-spacing:0}table.pk td:first-child{min-width:120px}}`;
+.pp-row{display:flex;gap:8px;align-items:stretch;margin-top:6px}.pp-box{flex:1;min-width:0;border:1px solid #d6dbe0;border-top:4px solid #8a949e;border-radius:10px;padding:10px 12px}.pp-in{border-top-color:#2e8b47}.pp-out{border-top-color:#c9372e}.pp-net{border-top-color:#1c2127;background:#f3f8f4}.pp-net.neg{background:#fbeceb}
+.pp-h{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#59636e}.pp-v{display:block;font-size:20px;margin:2px 0 6px}.pp-l{display:flex;justify-content:space-between;gap:8px;font-size:12px;border-top:1px solid #eef0f2;padding:3px 0}.pp-l span{color:#59636e;min-width:0;overflow:hidden;text-overflow:ellipsis}.pp-l b{white-space:nowrap}.pp-ar{align-self:center;font-size:20px;color:#8a949e}
+@media (max-width:600px){.pp-row{flex-direction:column}.pp-ar{text-align:center;transform:rotate(90deg)}.pack{padding:14px;font-size:12px}.pk-kpis{grid-template-columns:repeat(2,1fr)}table.pk th,table.pk td{padding:4px 4px;font-size:11.5px}table.pk th{letter-spacing:0}table.pk td:first-child{min-width:120px}}`;
 function repPack(){
   if(!ui.packM) ui.packM = mPrev(T.slice(0,7));
   const m = ui.packM;
