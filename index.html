@@ -3986,7 +3986,8 @@ function qCard(m, cl, area){
       </div>
       <div class="amt">${N(q.amount) ? fm(q.amount) : ""}</div></div>`;
   return `<section class="stack"><div class="spread"><h3>${area ? area + " queries" : "Queries"}${qs.length ? ` · ${open.length} open` : ""}</h3>${edit && open.length && !area ? `<button class="btn small" data-act="qcarry" data-m="${m}">Carry open to ${mName(mNext(m))}</button>` : ""}</div>
-    ${qs.length ? `<div class="list">${qs.map(row).join("")}</div>` : `<p class="note" style="margin:0">${area ? `No ${area} queries for this month.` : "No queries for this month."}</p>`}
+    ${open.length ? `<div class="list">${open.map(row).join("")}</div>` : `<p class="note" style="margin:0">${qs.length ? "All queries solved." : area ? `No ${area} queries for this month.` : "No queries for this month."}</p>`}
+    ${qs.length > open.length ? `<details class="note"><summary style="cursor:pointer">${qs.length - open.length} solved quer${qs.length - open.length > 1 ? "ies" : "y"} (hidden)</summary><div class="list" style="margin-top:8px">${qs.filter(q => q.done).map(row).join("")}</div></details>` : ""}
     ${edit ? `<div class="card" style="display:grid;gap:8px"><input id="qtext" placeholder="New query, e.g. receipt of 27 Oct not identified" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--surface-2);color:var(--fg)"><div class="row"><input id="qamt" inputmode="decimal" placeholder="Amount (optional)" style="flex:1;min-width:0;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--surface-2);color:var(--fg)"><button class="btn primary small" data-act="qadd" data-m="${m}"${area ? ` data-area="${esc(area)}"` : ""}>Add query</button></div></div>` : ""}
   </section>`;
 }
